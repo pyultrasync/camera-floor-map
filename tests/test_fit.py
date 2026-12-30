@@ -10,6 +10,7 @@ from camera_floor_map.fit import (
     fit,
     fit_curved,
     fit_perspective,
+    footprints,
     left_out_errors,
     move,
     read_clicks,
@@ -146,3 +147,26 @@ def test_left_out_errors_show_a_wrong_pair():
     for solve in (fit_perspective, fit_curved):
         assert np.median(left_out_errors(solve, camera, on_map)) < 3
         assert left_out_errors(solve, camera, wrong)[17] > 50
+
+
+@pytest.mark.parametrize("anchor, y", [("bottom", 60), ("centre", 40), ("top", 20)])
+def test_footprints_moves_the_anchor_of_each_box(anchor, y):
+    twice = {"fit": "perspective", "numbers": [[2, 0, 0], [0, 2, 0], [0, 0, 1]]}
+    boxes = [(10, 20, 30, 60), (110, 20, 130, 60)]
+    assert footprints(boxes, anchor, twice).tolist() == [[40, 2 * y], [240, 2 * y]]
+    assert len(footprints([], anchor, twice)) == 0  # a picture with nobody in it
+
+
+def test_an_unknown_anchor_is_an_error():
+    with pytest.raises(ValueError, match="bottom, centre or top, not middle"):
+        footprints([(0, 0, 1, 1)], "middle", {})
+
+
+def test_the_bottom_of_a_persons_box_lands_at_their_feet():
+    on_map, on_camera = invented.visible_spots("door")
+    fitted, _ = fit(on_camera, on_map)
+    boxes = [invented.box_around(np.vstack(invented.person("door", *person))) for person in invented.PEOPLE]
+    feet = np.array(invented.PEOPLE)[:, :2]
+    off = np.linalg.norm(footprints(boxes, "bottom", fitted) / invented.METRE - feet, axis=1)
+    # The box ends at the near side of the body. Of 821 drawn people, 19 of 20 were within 0.11 m more.
+    assert off.max() < invented.BODY_WIDTH / 2 + 0.11

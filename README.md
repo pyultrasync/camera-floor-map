@@ -40,10 +40,7 @@ is used.
 
 The page is served on your computer only and loads nothing from the internet.
 
-- **Several views of one camera** can share one set of pairs: tick them before you save.
-- **A camera in place of the map:** choose another camera picture as the floor map.
-- **Zones:** a camera whose floor has more than one level can have one fit per zone. List the corners of each zone in
-  `<camera>_sub_areas.json`, next to its picture, such as `[[[0, 0], [600, 0], [600, 400]]]` for one zone.
+More: [several views, and floors with levels](docs/views-and-zones.md).
 
 ## What is saved
 
@@ -52,7 +49,7 @@ The page is served on your computer only and loads nothing from the internet.
 | `plan_reading-room_matched_points.csv` | every click, one `name,x,y` line each |
 | `reading-room_fit.json` | the fit: which kind it is, its numbers, and the size of the camera picture |
 
-To use the fit in your own code:
+In your own code:
 
     from camera_floor_map.fit import load, move
 
@@ -61,10 +58,32 @@ To use the fit in your own code:
 Two fits are tried after every click: a straight one for pictures without lens curve, and from 15 pairs a curved one.
 The one with the smaller typical error is kept, and the page says which.
 
+## People from a detector
+
+The middle of the bottom edge of a person's box is close to the feet. A fit clicked on the floor moves it to the map:
+
+    from camera_floor_map.fit import footprints, load
+
+    boxes = [(412, 180, 468, 340)]  # left, top, right, bottom in camera pixels
+    print(footprints(boxes, "bottom", load("shop/door_fit.json")))
+
+![Drawn people with their boxes in a drawn shop, and their places on its map](docs/people-on-the-map.png)
+
+A fit works only at the height it was clicked at. The reading room is fitted at desk-top height, so do not use it for
+people's feet.
+
+| Anchor | Detector | Click the pairs at |
+|---|---|---|
+| `bottom` | people | the floor |
+| `top` | heads | head height |
+| `centre` | low boxes, trolleys | half the height of the thing |
+
+Tested with drawn figures, not a real detector: `bottom` is typically 0.26 m off. It fails when the feet are hidden
+(1.4 m) and at the edges of a view from straight above (0.65 m). [More on anchors](docs/anchors.md).
+
 ## Limits
 
 - It works best on a picture whose lens curve is corrected first.
-- It works for points at the height you clicked, which is normally the floor. The example uses the desk tops.
 - Points above the horizon of the picture have no place on the floor; ignore what `move` returns for them.
 - Trust it only inside the area you clicked. Outside, the error grows fast.
 - The clicks belong to one picture. If you move the camera or correct its lens again, click the pairs again.

@@ -22,6 +22,18 @@ MATS = [(1, 11, 3, 13, (92, 142, 232)), (17, 1, 19, 3, (178, 148, 76)), (9, 9, 1
 # Each camera hangs 6 metres up. Where it hangs and the floor spot it looks at, in metres.
 CAMERAS = {"door": ((0, 14), (8, 8)), "till": ((20, 14), (12, 8))}
 
+# People in clear view of the door camera: where they stand and how tall they are, in metres
+PEOPLE = [
+    (3, 10, 1.7),
+    (7, 9.6, 1.9),
+    (11, 9.2, 1.6),
+    (16.5, 9.5, 1.8),
+    (3.4, 6, 1.5),
+    (2.4, 2.4, 1.75),
+    (18.5, 11.5, 1.7),
+]
+BODY_WIDTH = 0.45
+
 
 def camera_matrix(name):
     """Return the 3 x 4 matrix that takes map pixels and a height in map pixels to camera pixels."""
@@ -40,6 +52,25 @@ def seen(name, spots):
     """Return the camera pixels of map spots, each with its height."""
     x, y, depth = camera_matrix(name) @ np.column_stack([spots, np.ones(len(spots))]).T
     return np.column_stack([x / depth, y / depth])
+
+
+def person(name, x, y, height):
+    """Return the camera pixels of an upright person's body, a cylinder, and of the head, a ball. All in metres."""
+    turns, rises = (
+        grid.ravel() for grid in np.meshgrid(np.linspace(0, 2 * np.pi, 24), np.linspace(-1, 1, 9))
+    )
+    head, neck = 0.13, height - 0.26
+    round_x, round_y = np.cos(turns), np.sin(turns)
+    body = np.column_stack(
+        [x + BODY_WIDTH / 2 * round_x, y + BODY_WIDTH / 2 * round_y, neck * (rises + 1) / 2]
+    )
+    wide = head * np.sqrt(1 - rises**2)
+    ball = np.column_stack([x + wide * round_x, y + wide * round_y, neck + head + head * rises])
+    return seen(name, body * METRE), seen(name, ball * METRE)
+
+
+def box_around(pixels):
+    return [*pixels.min(axis=0), *pixels.max(axis=0)]
 
 
 def draw_floor():
