@@ -16,7 +16,7 @@ typically lands 0.4 of a foot from its place on the plan, and at most 0.7.
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/) and a web browser.
+You need [uv](https://docs.astral.sh/uv/) and a browser.
 
     git clone https://github.com/pyultrasync/camera-floor-map
     cd camera-floor-map
@@ -28,7 +28,7 @@ Point at a picture: a ring marks the same place in the other. **Clear all pairs*
 - Scroll to zoom. Drag a point to move it.
 - From 8 pairs you see an error in map pixels after every click. Aim for 30 pairs, spread over the whole floor.
 - A pair that is far off turns yellow: check it.
-- Clicks are kept. **Save the fit** writes the result.
+- **Save the fit** writes the result.
 
 ## One spot in many cameras
 
@@ -36,9 +36,11 @@ Point at a picture: a ring marks the same place in the other. **Clear all pairs*
 
     uv run floor cameras
 
-One page with a rendered warehouse: move a point on the plan or in any camera, and it moves in all that see the spot.
+A rendered warehouse: move a point on the plan or in any camera, and it moves in all that see the spot.
 **Follow a person** plays a walk that comes with the scene. Cameras typically agree on a visible spot to about 4 cm:
 [how this was measured](docs/linked-cameras.md).
+
+Once your own cameras are matched, `uv run floor cameras <folder>` writes this page for them.
 
 ## Your own pictures
 
@@ -58,14 +60,14 @@ More: [several views, and floors with levels](docs/views-and-zones.md).
 | `plan_reading-room_matched_points.csv` | every click, one `name,x,y` line each |
 | `reading-room_fit.json` | the fit and its numbers |
 
-In your own code:
+In your code:
 
     from camera_floor_map.fit import load, move
 
     print(move([(1950, 1224)], load("reading-room/reading-room_fit.json")))  # camera pixels in, map pixels out
 
-Two fits are tried after every click: a straight one, and from 15 pairs a curved one. The one with the smaller typical
-error is kept.
+A straight fit is tried after every click, and from 15 pairs a curved one. The one with the smaller typical error is
+kept.
 
 ## People from a detector
 
@@ -78,7 +80,7 @@ The middle of the bottom edge of a person's box is close to the feet. A fit clic
 
 ![Detected people in a rendered warehouse, with their found and true places on its plan](docs/people-on-the-plan.jpg)
 
-A fit works only at the height it was clicked at.
+A fit works only at the height it was clicked.
 
 | Anchor | Detector | Click the pairs at |
 |---|---|---|
@@ -86,7 +88,7 @@ A fit works only at the height it was clicked at.
 | `top` | heads | head height |
 | `centre` | low boxes, trolleys | half the height of the thing |
 
-Tested with a real detector on 240 pictures of one rendered warehouse: `bottom` was typically 0.25 m off, 19 of 20
+Tested with a real detector on 240 rendered pictures: `bottom` was typically 0.25 m off, 19 of 20
 within 1.2 m. Most large errors come from hidden feet.
 
 A ceiling camera sees people lean away from the spot below it. Give that pixel, normally the picture's centre. With
@@ -100,7 +102,7 @@ drawn people, the typical error falls from 1.65 m to 0.25 m:
 
 - Correct the lens curve first. A detector can still use the original picture:
   [join the two steps](docs/anchors.md#straightened-for-the-fit-original-for-the-boxes).
-- Points above the horizon have no place on the floor; ignore them.
+- Ignore points above the horizon: they have no floor.
 - Trust it only inside the area you clicked. If the camera moves, click the pairs again.
 
 ## Development
