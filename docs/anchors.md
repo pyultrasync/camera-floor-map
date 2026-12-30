@@ -2,7 +2,7 @@
 
 `footprints` moves one point of each detection box to the map. The fit must be clicked at the height of that point.
 
-These numbers come from upright drawn figures in the drawn shop of the tests, not from a real detector. The people are
+Unless a section says otherwise, the numbers come from upright drawn figures in the drawn shop of the tests. People are
 1.5 to 1.9 m tall and 0.45 m wide. The camera hangs 6 m up and looks across the floor. Errors are in metres. "Most"
 means 19 of 20.
 
@@ -22,6 +22,23 @@ means 19 of 20.
   lean outwards. The wider the view, the worse it gets. The next section brings this down to about 0.25.
 - A camera rolled by 10 degrees, or a strong lens curve left in the picture, changes the typical error by less than
   0.1 m.
+
+## People found by a real detector
+
+Rendered people with known places, in 240 pictures from four cameras in one warehouse scene. The cameras are 5.5 to 6 m
+up and look 24 to 35 degrees down. The detector is D-FINE small. Each floor fit uses 14 simulated clicks, 2 pixels off.
+Only people at least 40 pixels high count.
+
+| People | Found | Typical / most, in metres |
+|---|---|---|
+| All | 1,676 of 2,096 | 0.25 / 1.16 |
+| Feet in clear view | 1,045 of 1,226 | 0.24 / 0.45 |
+| Feet hidden | 61 of 136 | 1.17 / 3.09 |
+
+- The largest error is 4.1 m. In the ten worst cases the box ends at whatever covers the legs, or runs on down a robot
+  standing in front.
+- Most missed people are small in the picture. The detector also took human-shaped robots for people.
+- The scene has no lens curve, no camera looking straight down and no real people.
 
 ## People seen from above: the vanishing point
 
@@ -53,9 +70,38 @@ Errors over the whole picture, with boxes that wander by 5 pixels, typical / mos
 
       point = meeting_point([[(314, 99), (390, 160)], [(966, 99), (890, 160)]])  # about (640, 361)
 
-**A fisheye picture** can be used without straightening it, with about 30 pairs over the whole floor: the curved fit
-was then 0.10 off on the floor, and 0.30 for most. The perspective fit alone was 0.67 off. The fisheye drawn here is an
-ideal one, so check the error the page shows for yours.
+## Straightened for the fit, original for the boxes
+
+A picture with lens curve is best straightened with the
+[camera lens tool](https://github.com/pyultrasync/camera-lens-tool) before you click. A detector usually sees the
+original picture. `one_step` joins the correction and the fit into one table, with the place on the map of every pixel
+of the original picture:
+
+    import numpy as np
+    from camera_floor_map.fit import footprints, load
+    from camera_floor_map.one_step import one_step
+
+    lens_map = np.load("shop/ceiling/ceiling.map.npy")
+    table = one_step(lens_map, load("shop/ceiling_fit.json"), 1280, 1280)  # the original picture's width and height
+    np.save("shop/ceiling_floor.npy", table)
+
+    footprints(boxes, "bottom", load("shop/ceiling_floor.npy"), vanishing_point=(640, 640))
+
+Make it once per camera; it takes several seconds, and the file holds 8 bytes per pixel. Places the straightened
+picture does not show, and those above the horizon, are `nan`. The boxes and the vanishing point are in pixels of the
+original picture.
+
+Floor errors in metres at the edges of the picture, typical / most, with 29 pairs clicked 1 pixel off:
+
+| Camera, 6 m up | Fit on the original | Straightened first | Straightened with a lens curve 6% wrong |
+|---|---|---|---|
+| Wide lens, looking across the floor | 0.10 / 0.89 | 0.02 / 0.07 | 0.02 / 0.09 |
+| Fisheye, straight down | 0.10 / 0.26 | 0.01 / 0.02 | 0.02 / 0.06 |
+| Fisheye, tilted 10 degrees | 0.10 / 0.27 | 0.01 / 0.02 | 0.02 / 0.06 |
+
+The table gives the same place as straightening each point first, within a millimetre. Without the lens tool, fit the
+original picture with about 30 pairs over the whole floor. The lenses drawn here are ideal ones, so check the error the
+page shows for yours.
 
 ## Heads and low things
 

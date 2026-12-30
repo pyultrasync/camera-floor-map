@@ -36,7 +36,26 @@ def fit_curved(points, targets):
     return {"fit": "curved", "numbers": (solved / largest[:, None]).tolist()}
 
 
+def look_up(table, points):
+    """Read a picture-sized table between its pixels. nan outside the picture and next to a pixel without a value."""
+    points = np.asarray(points, float)
+    size = np.array([table.shape[1], table.shape[0]])
+    inside = ((points >= 0) & (points <= size)).all(axis=1)
+    # A box cut off at the picture's border ends at its full width or height, one past the last pixel.
+    points = np.minimum(points[inside], size - 1)
+    corner = np.minimum(points.astype(int), size - 2)
+    right, down = (points - corner).T[:, :, None]
+    x, y = corner.T
+    above = table[y, x] * (1 - right) + table[y, x + 1] * right
+    below = table[y + 1, x] * (1 - right) + table[y + 1, x + 1] * right
+    found = np.full((len(inside), table.shape[2]), np.nan)
+    found[inside] = above * (1 - down) + below * down
+    return found
+
+
 def move(points, fitted):
+    if isinstance(fitted, np.ndarray):
+        return look_up(fitted, points)
     numbers = np.array(fitted["numbers"])
     if fitted["fit"] == "curved":
         return terms(points) @ numbers
@@ -129,7 +148,9 @@ def fit(points, targets):
 
 
 def load(path):
-    """Read a saved fit, for move."""
+    """Read a saved fit, or the .npy file of one_step, for move and footprints."""
+    if str(path).endswith(".npy"):
+        return np.load(path)
     with open(path) as file:
         return json.load(file)
 
