@@ -18,8 +18,8 @@ means 19 of 20.
 - Most of the 0.26 m is half a body's width: the box ends at the near side of the person.
 - Boxes that wander by 5 pixels, in a picture 1280 wide, give 0.30 typical and 0.57 for most.
 - **Feet hidden** behind a shelf: 1.4 typical, 4.0 for most.
-- **A camera looking straight down:** 0.31 in the middle of the picture and 0.65 at its edges, where people lean
-  outwards.
+- **A camera looking straight down:** 0.5 in the middle of the picture and 1.3 to 1.8 near its edges, where people
+  lean outwards. The wider the view, the worse it gets.
 - A camera rolled by 10 degrees, or a strong lens curve left in the picture, changes the typical error by less than
   0.1 m.
 
