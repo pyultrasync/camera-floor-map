@@ -12,6 +12,7 @@ from camera_floor_map.fit import (
     fit_perspective,
     footprints,
     left_out_errors,
+    meeting_point,
     move,
     read_clicks,
     write_clicks,
@@ -170,3 +171,70 @@ def test_the_bottom_of_a_persons_box_lands_at_their_feet():
     off = np.linalg.norm(footprints(boxes, "bottom", fitted) / invented.METRE - feet, axis=1)
     # The box ends at the near side of the body. Of 821 drawn people, 19 of 20 were within 0.11 m more.
     assert off.max() < invented.BODY_WIDTH / 2 + 0.11
+
+
+def test_seen_from_above_the_line_to_the_vanishing_point_finds_the_feet():
+    on_map, on_camera = invented.visible_spots("ceiling")
+    fitted, _ = fit(on_camera, on_map)
+    boxes = [
+        invented.box_around(np.vstack(invented.person("ceiling", *each))) for each in invented.PEOPLE_BELOW
+    ]
+    feet = np.array(invented.PEOPLE_BELOW)[:, :2]
+    straight_down = (invented.WIDTH / 2, invented.HEIGHT / 2)
+
+    def off(vanishing_point=None):
+        return np.linalg.norm(
+            footprints(boxes, "bottom", fitted, vanishing_point) / invented.METRE - feet, axis=1
+        )
+
+    assert np.median(off()) > 1
+    assert off(straight_down).max() < invented.BODY_WIDTH / 2 + 0.11
+    # Found by eye, the point is easily this far off.
+    assert off(np.add(straight_down, (20, -20))).max() < invented.BODY_WIDTH / 2 + 0.2
+
+
+@pytest.mark.parametrize(
+    "vanishing_point, expected",
+    [
+        ((20, 200), (20, 60)),
+        ((20, -200), (20, 20)),
+        ((220, 40), (30, 40)),
+        ((25, 45), (20, 40)),
+        ((60, 80), (30, 50)),
+    ],
+)
+def test_the_feet_are_where_the_line_to_the_vanishing_point_leaves_the_box(vanishing_point, expected):
+    same = {"fit": "perspective", "numbers": np.eye(3)}
+    assert footprints([(10, 20, 30, 60)], "bottom", same, vanishing_point)[0] == pytest.approx(expected)
+
+
+def test_a_vanishing_point_is_only_for_the_feet():
+    with pytest.raises(ValueError, match="goes with the anchor bottom"):
+        footprints([(0, 0, 1, 1)], "top", {}, (5, 5))
+
+
+def vertical_edges(camera):
+    corners = [(5, 8), (8, 3), (12, 8)]
+    return [invented.seen(camera, np.array([(x, y, 0), (x, y, 1.4)]) * invented.METRE) for x, y in corners]
+
+
+def test_vertical_edges_meet_right_below_a_ceiling_camera():
+    edges = vertical_edges("ceiling")
+    below = (invented.WIDTH / 2, invented.HEIGHT / 2)
+    assert meeting_point(edges[:2]) == pytest.approx(below, abs=0.2)
+    assert meeting_point(edges) == pytest.approx(below, abs=0.2)
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [[(100, 0), (100, 50)], [(300, 0), (300, 50)]],
+        [[(20, 10), (40, 50)], [(20, 10), (40, 50)]],
+        [[(20, 10), (40, 50)]],
+        [[(100, 0), (101, 200)], [(900, 0), (898, 200)], [(500, 0), (501, 200)]],
+    ],
+    ids=["parallel", "the same edge twice", "one edge", "a level wall camera"],
+)
+def test_edges_that_do_not_settle_a_point_are_an_error(edges):
+    with pytest.raises(ValueError, match="do not settle one point"):
+        meeting_point(edges)
