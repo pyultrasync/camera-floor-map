@@ -109,7 +109,7 @@ def test_pointing_in_one_picture_marks_the_same_place_in_the_other(page, side):
 def test_a_pair_that_is_far_off_turns_yellow(page, shop):
     clicks = saved(page, shop)
     colour = """([side, i]) => { const {scale, left, top} = sides[side], [x, y] = clicks[side][i];
-        const at = [left + (x + 0.5) * scale - 7, top + (y + 0.5) * scale].map(n => Math.round(n * devicePixelRatio));
+        const at = [left + (x + 0.5) * scale, top + (y + 0.5) * scale - 7].map(n => Math.round(n * devicePixelRatio));
         return [...byId(side).getContext('2d').getImageData(...at, 1, 1).data].slice(0, 3); }"""
     dark, yellow = [32, 36, 44], [255, 210, 31]
     assert page.evaluate(colour, ["map", 20]) == dark
