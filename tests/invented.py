@@ -158,3 +158,25 @@ def write_shop(folder):
     on_map, on_camera = visible_spots("door")
     pairs = {"map": on_map[::2].tolist(), "camera": on_camera[::2].tolist()}
     write_clicks(folder / "plan_door_matched_points.csv", "door", pairs)
+
+
+def write_matched_shop(folder):
+    """Write the shop with every camera matched, the ceiling one through a fisheye lens, and one more left unmatched."""
+    write_shop(folder)
+    cv2.imwrite(str(folder / "yard.jpg"), np.full((HEIGHT, WIDTH, 3), WALL, np.uint8))
+    middle, focal = np.array([WIDTH / 2, HEIGHT / 2]), CAMERAS["ceiling"][2]
+    across = np.stack(np.meshgrid(np.arange(WIDTH), np.arange(HEIGHT)), axis=2) - middle
+    away = np.linalg.norm(across, axis=2, keepdims=True).clip(1) / focal
+    flat = middle + across * np.tan((away / 1.3).clip(0, 1.5)) / away
+    picture = cv2.remap(
+        draw_camera("ceiling"), flat.astype(np.float32), None, cv2.INTER_LINEAR, borderValue=WALL
+    )
+    cv2.imwrite(str(folder / "ceiling.jpg"), picture)
+    for name in ("till", "ceiling"):
+        on_map, on_camera = visible_spots(name)
+        if name == "ceiling":
+            across = on_camera - middle
+            away = np.linalg.norm(across, axis=1, keepdims=True).clip(1) / focal
+            on_camera = np.rint(middle + across * np.arctan(away) * 1.3 / away).astype(int)
+        pairs = {"map": on_map[::2].tolist(), "camera": on_camera[::2].tolist()}
+        write_clicks(folder / f"plan_{name}_matched_points.csv", name, pairs)

@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from invented import FLOOR_HEIGHT, FLOOR_WIDTH, HEIGHT, WIDTH, write_matched_shop, write_shop
 from playwright.sync_api import expect, sync_playwright
 
 from camera_floor_map import screen
@@ -119,7 +120,7 @@ def test_only_the_cameras_that_see_the_spot_light_up(page):
 def test_the_floor_behind_a_camera_is_not_seen(page):
     # A level camera at (100, 200) on the map looks towards the top; its horizon is row 50 of a 200 x 200 picture.
     to_picture = {"fit": "perspective", "numbers": [[100, -100, 10000], [0, -50, 15000], [0, -1, 200]]}
-    on_map = [(60, 40), (140, 40), (80, 120), (120, 120), (100, 80)]
+    on_map = [(60, 40), (100, 40), (140, 40), (70, 80), (100, 80), (130, 80), (80, 120), (120, 120)]
     to_map, to_camera = both_ways(move(on_map, to_picture), on_map)
     assert (move([(100, 400)], to_picture)[0] == (100, 25)).all()  # a spot behind it falls inside the picture
     outline = np.array(seen_area(to_camera, (200, 200), (200, 500)))
@@ -270,3 +271,99 @@ def test_the_page_is_small_and_credited(page, saved):
     links = footer.locator("a").evaluate_all("all => all.map(a => a.href)")
     sources = (EXAMPLE / "SOURCES.txt").read_text()
     assert len(links) == 2 and all(link in sources for link in links)
+
+
+SHOP = {"ceiling": 0, "door": 1, "till": 2}  # in the order of the page
+
+
+@pytest.fixture(scope="module")
+def shop(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("own") / "shop"
+    write_matched_shop(folder)
+    opened = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("sys.argv", ["floor", "cameras", str(folder)])
+        patch.setattr("webbrowser.open", opened.append)
+        screen.main()
+    assert opened == [(folder / "linked-cameras.html").resolve().as_uri()]
+    return folder
+
+
+@pytest.fixture
+def own(browser, shop):
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page.goto((shop / "linked-cameras.html").as_uri())
+    yield page
+    page.close()
+
+
+@pytest.mark.parametrize("dragged", SHOP)
+def test_a_drag_in_a_camera_of_your_own_folder_moves_the_point_everywhere(own, shop, dragged):
+    clicks = {name: read_clicks(shop / f"plan_{name}_matched_points.csv") for name in SHOP}
+    met = 0
+    for on_map, on_camera in zip(clicks[dragged]["map"], clicks[dragged]["camera"], strict=True):
+        if not (100 < on_map[0] < 900 and 100 < on_map[1] < 600):
+            continue  # at the edge of the clicked spots, where a curved fit may end just before the click
+        drag(own, camera(SHOP[dragged]), (WIDTH, HEIGHT), (640, 360), on_camera)
+        assert np.linalg.norm(marked(own, "#map", (FLOOR_WIDTH, FLOOR_HEIGHT)) - on_map) < 20  # 0.4 m
+        for name, i in SHOP.items():
+            drawn = marked(own, camera(i), (WIDTH, HEIGHT))
+            if drawn is not None and on_map in clicks[name]["map"]:
+                met += name != dragged
+                there = clicks[name]["camera"][clicks[name]["map"].index(on_map)]
+                assert np.linalg.norm(drawn - there) < (
+                    20 if name != dragged else 5
+                )  # one screen pixel is 4.6
+    assert met > 10
+
+
+def test_a_camera_with_a_curved_fit_sees_only_the_spots_clicked_for_it(own):
+    assert own.evaluate("cameras.map(camera => camera.to_map.length)") == [15, 3, 3]
+    for spot, sees in (((500, 350), True), ((25, 25), False), ((975, 675), False)):
+        drag(own, "#map", (FLOOR_WIDTH, FLOOR_HEIGHT), (400, 300), spot)
+        assert (marked(own, camera(0), (WIDTH, HEIGHT)) is not None) == sees
+    before = marked(own, "#map", (FLOOR_WIDTH, FLOOR_HEIGHT))
+    beside = (258, 180)  # on the floor of the picture, left of the clicked spots
+    assert own.evaluate("spot => inside(through(cameras[0].to_map, spot), map.size)", beside)
+    drag(own, camera(0), (WIDTH, HEIGHT), beside, beside)
+    assert np.array_equal(marked(own, "#map", (FLOOR_WIDTH, FLOOR_HEIGHT)), before)
+
+
+def test_arrow_keys_cross_a_fisheye_picture(own):
+    drag(own, camera(0), (WIDTH, HEIGHT), (640, 360), (640, 360))
+    for _ in range(20):
+        own.locator(camera(0)).press("ArrowRight")
+    assert np.allclose(marked(own, camera(0), (WIDTH, HEIGHT)), (640 + 20 * 12.8, 360), atol=2)
+
+
+def test_the_seen_area_of_a_large_map_is_outlined_in_its_own_pixels():
+    # The picture shows the map at half its size, from (1000, 600) to (2200, 1400).
+    to_camera = np.array([[0.5, 0, -500], [0, 0.5, -300], [0, 0, 1]])
+    outline = np.array(seen_area(to_camera, (600, 400), (4000, 3000)))
+    assert np.allclose(outline.min(axis=0), (1000, 600), atol=5)
+    assert np.allclose(outline.max(axis=0), (2200, 1400), atol=5)
+
+
+def test_your_own_page_names_its_cameras_and_leaves_out_what_belongs_to_the_scene(own):
+    assert own.locator(".number").all_inner_texts() == ["ceiling", "door", "till"]
+    expect(own.locator("h1")).to_have_text("One floor, all its cameras")
+    expect(own.locator("#count")).to_have_text("3 of 3 cameras see this spot")
+    assert np.linalg.norm(marked(own, "#map", (FLOOR_WIDTH, FLOOR_HEIGHT)) - (500, 350)) < 100
+    expect(own.locator("#follow, footer")).to_have_count(0)
+    expect(own.locator(".notes p")).to_have_count(1)
+    plan, *around = (own.locator(view).bounding_box()["x"] for view in ("#map", *map(camera, range(3))))
+    assert [x < plan for x in around] == [True, True, False]
+
+
+def test_cameras_that_are_not_matched_are_named(tmp_path, monkeypatch, capsys):
+    write_shop(tmp_path / "shop")
+    clicks = tmp_path / "shop" / "plan_door_matched_points.csv"
+    monkeypatch.setattr("sys.argv", ["floor", "cameras", str(tmp_path / "shop")])
+    monkeypatch.setattr("webbrowser.open", lambda link: None)
+    screen.main()
+    assert "Left out till: " in capsys.readouterr().out
+    for name, problem in ((clicks, "No camera is matched"), (tmp_path / "shop" / "plan.png", "plan.png")):
+        name.rename(name.with_name(f"other{name.suffix}"))
+        with pytest.raises(SystemExit):
+            screen.main()
+        assert problem in capsys.readouterr().err
