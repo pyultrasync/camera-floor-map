@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One floor, six cameras</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #20242c; --soft: #5d6675; --accent: #c4500c; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1560px; padding: 16px 20px 24px; font: 15px/1.45 system-ui, sans-serif;
+    color: var(--ink); background: #f5f6f8; }
+  h1 { font-size: 24px; margin: 0; }
+  p { margin: 0; }
+  a { color: inherit; }
+  .lead { font-size: 17px; margin: 2px 0 14px; }
+  main { display: grid; grid-template-columns: 1fr 2.3fr 1fr; gap: 12px; align-items: start;
+    grid-auto-flow: dense; }
+  .middle { grid-column: 2; grid-row: 1 / span 3; }
+  .camera:nth-of-type(-n+3) { grid-column: 1; }
+  .camera:nth-of-type(n+4) { grid-column: 3; }
+  .view { position: relative; border-radius: 6px; overflow: hidden; cursor: crosshair; touch-action: none;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; background: #20242c; }
+  .view:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .view img, .view video, .view svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+  .view video { object-fit: fill; }
+  .view svg { position: absolute; inset: 0; }
+  .camera { border: 3px solid var(--colour); }
+  .camera.blind { border-color: #b9bfca; }
+  .camera.blind video { opacity: .3; transition: opacity .2s; }
+  .number { position: absolute; right: 0; top: 0; min-width: 26px; padding: 1px 8px 2px 6px; text-align: center;
+    border-bottom-left-radius: 6px; background: var(--colour); color: #111; font-weight: 700; pointer-events: none; }
+  .blind .number { background: #b9bfca; }
+  .point { position: absolute; width: 28px; height: 28px; margin: -14px; border-radius: 50%; pointer-events: none;
+    border: 4px solid var(--colour, #fff); box-shadow: 0 0 0 2px #111, inset 0 0 0 2px #111; }
+  .point::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: #fff;
+    box-shadow: 0 0 0 1px #111; }
+  .camera .point { width: 22px; height: 22px; margin: -11px; border-width: 3px; }
+  .camera .point::after { inset: 5px; }
+  .walking .camera .point { width: 12px; height: 12px; margin: -6px; border-width: 1px; background: var(--colour); }
+  .walking .camera .point::after { display: none; }
+  .box { position: absolute; margin: -5px; border: 3px solid var(--colour); border-radius: 3px; box-shadow: 0 0 0 1px #111,
+    inset 0 0 0 1px #111; pointer-events: none; }
+  .blind .point, .blind .box { display: none; }
+  svg polygon { fill: none; stroke: var(--colour); stroke-width: 1; stroke-opacity: .25;
+    vector-effect: non-scaling-stroke; }
+  svg polygon.sees { fill: var(--colour); fill-opacity: .08; stroke-width: 2.5; stroke-opacity: 1; }
+  svg polyline { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
+    vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px #000); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; }
+  #count { font-weight: 700; font-size: 18px; margin-right: auto; }
+  button { font: inherit; font-weight: 600; padding: 9px 16px; border: 0; border-radius: 6px; cursor: pointer;
+    background: var(--accent); color: #fff; }
+  .notes { color: var(--soft); font-size: 14px; margin-top: 14px; }
+  .notes p + p { margin-top: 6px; }
+  footer { margin-top: 16px; color: var(--soft); font-size: 13px; }
+  @media (max-width: 899px) {
+    body { padding: 12px 12px 20px; }
+    h1 { font-size: 20px; }
+    .lead { font-size: 15px; margin-bottom: 10px; }
+    main { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .middle { grid-column: 1 / -1; grid-row: auto; width: 100%; max-width: 110vh; justify-self: center; }
+    main .camera:nth-of-type(n) { grid-column: auto; }
+    .row { flex-wrap: nowrap; gap: 8px; }
+    #count { font-size: 14px; }
+    button { font-size: 14px; padding: 9px 12px; white-space: nowrap; }
+  }
+</style>
+<h1>One floor, six cameras</h1>
+<p class="lead">Drag the point, on the floor plan or in any picture. Every camera that sees the spot follows.</p>
+<main>
+  <div class="middle">
+    <div class="view" id="map" tabindex="0" role="application" aria-label="Floor plan. The arrow keys move the point.">
+      <img alt=""><svg></svg><div class="point"></div>
+    </div>
+    <div class="row"><p id="count" role="status"></p><button id="follow">Follow a person</button></div>
+  </div>
+</main>
+<div class="notes">
+  <p>Each coloured outline is the floor one camera sees. Shelves are ignored: a spot behind one is still marked.</p>
+  <p>The walk and the boxes come with the scene. The page does not detect, track or recognise anyone.</p>
+</div>
+<footer>Rendered scene, people and floor plan:
+  <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces">PhysicalAI-SmartSpaces</a> by NVIDIA,
+  <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Pictures made smaller, plan cropped, turned and
+  brightened, points and lines added.</footer>
+<script type="application/json" id="data">DATA_GOES_HERE</script>
+<script>
+const COLOURS = ["#ffd21f", "#45c1ff", "#ff86d3", "#5be387", "#ff6a55", "#bda2ff"];
+const ONCE_ROUND = 25;  // seconds
+const TRAIL = 30;  // steps of the walk
+const {map, cameras, walk} = JSON.parse(document.getElementById("data").textContent);
+const count = document.getElementById("count"), follow = document.getElementById("follow");
+const plan = document.getElementById("map");
+const [mapWidth, mapHeight] = map.size;
+let point, moving = null;  // the point is in map pixels; moving is null, "round" or "walk"
+
+function through([a, b, c], [x, y]) {
+  const divisor = c[0] * x + c[1] * y + c[2];
+  return divisor > 0 && [(a[0] * x + a[1] * y + a[2]) / divisor, (b[0] * x + b[1] * y + b[2]) / divisor];
+}
+const inside = (place, [width, height]) =>
+  place && place[0] >= 0 && place[1] >= 0 && place[0] <= width && place[1] <= height;
+
+function put(view, [x, y], [width, height]) {
+  const mark = view.querySelector(".point");
+  mark.style.left = 100 * x / width + "%";
+  mark.style.top = 100 * y / height + "%";
+}
+
+function show(place) {
+  if (!inside(place, map.size)) return;
+  point = place;
+  put(plan, point, map.size);
+  let seeing = 0;
+  for (const camera of cameras) {
+    const spot = through(camera.to_camera, point), sees = inside(spot, camera.size);
+    camera.view.classList.toggle("blind", !sees);
+    camera.outline.classList.toggle("sees", sees);
+    if (sees) put(camera.view, spot, camera.size), seeing++;
+  }
+  const text = `${seeing || "None"} of ${cameras.length} cameras ${seeing === 1 ? "sees" : "see"} this spot`;
+  if (count.textContent !== text) count.textContent = text;
+}
+
+// toMap takes a pixel of the view to the map, and fromMap takes the point back to the view.
+function movable(view, size, toMap, fromMap) {
+  const at = event => {
+    const box = view.getBoundingClientRect(), edge = view.clientLeft;
+    show(toMap([(event.clientX - box.left - edge) / view.clientWidth * size[0],
+      (event.clientY - box.top - edge) / view.clientHeight * size[1]]));
+  };
+  view.addEventListener("pointerdown", event => {
+    if (event.button) return;
+    view.setPointerCapture(event.pointerId);
+    at(event);
+  });
+  view.addEventListener("pointermove", event => view.hasPointerCapture(event.pointerId) && at(event));
+  view.addEventListener("keydown", event => {
+    const way = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+    if (!way) return;
+    event.preventDefault();
+    const now = fromMap(point), step = size[0] / 100;
+    if (!inside(now, size)) return show(toMap([size[0] / 2, size[1] / 2]));
+    const next = [now[0] + way[0] * step, now[1] + way[1] * step];
+    if (inside(next, size)) show(toMap(next));
+  });
+}
+
+plan.querySelector("img").src = map.picture;
+plan.style.aspectRatio = `${mapWidth} / ${mapHeight}`;
+const lines = plan.querySelector("svg");
+lines.setAttribute("viewBox", `0 0 ${mapWidth} ${mapHeight}`);
+movable(plan, map.size, place => place, place => place);
+
+cameras.forEach((camera, i) => {
+  const view = camera.view = document.createElement("section");
+  view.className = "view camera";
+  view.tabIndex = 0;
+  view.setAttribute("role", "application");
+  view.setAttribute("aria-label", `${camera.name}. The arrow keys move the point.`);
+  view.style.setProperty("--colour", COLOURS[i % COLOURS.length]);
+  view.innerHTML = `<video muted playsinline></video><span class="number">${i + 1}</span><div class="box" hidden></div><div class="point"></div>`;
+  const bytes = Uint8Array.from(atob(camera.video.split(",")[1]), letter => letter.charCodeAt());
+  camera.video = view.querySelector("video");
+  camera.video.poster = camera.picture;
+  camera.video.style.background = `url(${camera.picture}) 0 0 / 100% 100%`;  // Safari is a moment late with the poster
+  camera.video.style.aspectRatio = `${camera.size[0]} / ${camera.size[1]}`;
+  camera.video.src = URL.createObjectURL(new Blob([bytes], {type: "video/mp4"}));
+  document.querySelector("main").append(view);
+  camera.outline = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+  camera.outline.setAttribute("points", camera.sees.join(" "));
+  camera.outline.style.setProperty("--colour", COLOURS[i % COLOURS.length]);
+  lines.append(camera.outline);
+  movable(view, camera.size, place => through(camera.to_map, place), place => through(camera.to_camera, place));
+});
+
+const trail = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+lines.append(trail);
+
+function stop() {
+  if (moving === "walk") for (const {video} of cameras) video.load();  // shows the still picture again
+  moving = null;
+  document.body.classList.remove("walking");
+  trail.removeAttribute("points");
+  for (const box of document.querySelectorAll(".box")) box.hidden = true;
+  follow.textContent = "Follow a person";
+  count.setAttribute("aria-live", "polite");
+}
+
+function goRound(seconds) {
+  const turn = 2 * Math.PI * seconds / ONCE_ROUND, {centre: [x, y], radius} = walk.opening;
+  show([x + radius * Math.cos(turn), y + radius * Math.sin(turn)]);
+}
+
+// The six videos start together, and again after every round, so they cannot run apart.
+function playAll() {
+  for (const {video} of cameras) {
+    video.currentTime = 0;
+    video.play().catch(() => {});  // stopped before it began
+  }
+}
+cameras[0].video.addEventListener("ended", playAll);
+
+function followWalk() {
+  const step = video => Math.min(Math.floor(video.currentTime * walk.frames_per_second), walk.places.length - 1);
+  cameras.forEach((camera, i) => {
+    const box = camera.view.querySelector(".box"), edges = walk.boxes[i][step(camera.video)];
+    box.hidden = !edges;
+    if (edges) box.style.inset = [edges[1] / camera.size[1], 1 - edges[2] / camera.size[0],
+      1 - edges[3] / camera.size[1], edges[0] / camera.size[0]].map(part => 100 * part + "%").join(" ");
+  });
+  const now = step(cameras[0].video);
+  trail.setAttribute("points", walk.places.slice(Math.max(0, now - TRAIL), now + 1).join(" "));
+  show(walk.places[now]);
+}
+
+function start(kind) {
+  moving = kind;
+  count.setAttribute("aria-live", "off");
+  let began;
+  requestAnimationFrame(function step(now) {
+    if (moving !== kind) return;
+    if (kind === "round") goRound((now - (began ??= now)) / 1000);
+    else followWalk();
+    requestAnimationFrame(step);
+  });
+}
+
+follow.addEventListener("click", () => {
+  if (moving === "walk") return stop();
+  stop();
+  playAll();
+  follow.textContent = "Stop";
+  document.body.classList.add("walking");
+  start("walk");
+});
+for (const kind of ["pointerdown", "keydown"])
+  addEventListener(kind, event => event.target.closest(".view") && stop(), true);
+
+goRound(0);
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) start("round");
+</script>

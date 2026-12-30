@@ -22,22 +22,30 @@ You need [uv](https://docs.astral.sh/uv/) and a web browser.
     cd camera-floor-map
     uv run floor demo
 
-Move the pointer over one picture and a ring marks the same place in the other. Use **Clear all pairs** to click your
-own.
+Point at a picture: a ring marks the same place in the other. **Clear all pairs** lets you click your own.
 
 - Click a spot on the map, then on the camera picture. A magnifier shows the exact pixel.
-- Scroll to zoom. Drag a point to move it. **Undo** goes back.
+- Scroll to zoom. Drag a point to move it.
 - From 8 pairs you see an error in map pixels after every click. Aim for 30 pairs, spread over the whole floor.
-- A pair that is far off turns yellow: check it, and add pairs around it.
+- A pair that is far off turns yellow: check it.
 - Clicks are kept. **Save the fit** writes the result.
+
+## One spot in many cameras
+
+![A floor plan and six cameras; four of them box the same person](docs/linked-cameras.jpg)
+
+    uv run floor cameras
+
+One page with a rendered warehouse: move a point on the plan or in any camera, and it moves in all that see the spot.
+**Follow a person** plays a walk that comes with the scene. Cameras typically agree on a visible spot to about 4 cm:
+[how this was measured](docs/linked-cameras.md).
 
 ## Your own pictures
 
     uv run floor open <folder>
 
 Put the floor map in the folder as `plan.png`, and each camera picture as `<camera>.jpg`. A folder saved by the
-[camera lens tool](https://github.com/pyultrasync/camera-lens-tool) can go inside it as it is; its corrected picture
-is used.
+[camera lens tool](https://github.com/pyultrasync/camera-lens-tool) can go inside it.
 
 The page stays on your computer and loads nothing from the internet.
 
@@ -48,7 +56,7 @@ More: [several views, and floors with levels](docs/views-and-zones.md).
 | File | What it is |
 |---|---|
 | `plan_reading-room_matched_points.csv` | every click, one `name,x,y` line each |
-| `reading-room_fit.json` | the fit: which kind it is, its numbers, and the size of the camera picture |
+| `reading-room_fit.json` | the fit and its numbers |
 
 In your own code:
 
@@ -56,8 +64,8 @@ In your own code:
 
     print(move([(1950, 1224)], load("reading-room/reading-room_fit.json")))  # camera pixels in, map pixels out
 
-Two fits are tried after every click: a straight one for pictures without lens curve, and from 15 pairs a curved one.
-The one with the smaller typical error is kept, and the page says which.
+Two fits are tried after every click: a straight one, and from 15 pairs a curved one. The one with the smaller typical
+error is kept.
 
 ## People from a detector
 
@@ -78,15 +86,13 @@ A fit works only at the height it was clicked at.
 | `top` | heads | head height |
 | `centre` | low boxes, trolleys | half the height of the thing |
 
-Tested with a real detector on 240 pictures of one computer-made warehouse: it found 1,676 of 2,096 people, and `bottom`
-was typically 0.25 m off, 19 of 20 within 1.2 m. Most large errors come from hidden feet.
+Tested with a real detector on 240 pictures of one rendered warehouse: `bottom` was typically 0.25 m off, 19 of 20
+within 1.2 m. Most large errors come from hidden feet.
 
 A ceiling camera sees people lean away from the spot below it. Give that pixel, normally the picture's centre. With
-drawn people and a camera looking straight down, the typical error falls from 1.65 m to 0.25 m:
+drawn people, the typical error falls from 1.65 m to 0.25 m:
 
     footprints(boxes, "bottom", load("shop/ceiling_fit.json"), vanishing_point=(640, 360))
-
-![Drawn people seen from above, and their places on the map with and without the point](docs/seen-from-above.png)
 
 [More on anchors](docs/anchors.md).
 
@@ -114,5 +120,5 @@ plan from the
 [Annual Report of the Librarian of Congress, 1914](https://commons.wikimedia.org/wiki/File:Annual_Report_of_the_Librarian_of_Congress_(1914)_(14766894842).jpg)
 (no known copyright restrictions). The warehouse scene and plan are from
 [PhysicalAI-SmartSpaces](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces) by NVIDIA,
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); boxes, points and labels
-added, plan cropped and brightened.
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); pictures
+made smaller, plan cropped, turned and brightened, boxes, points and labels added.

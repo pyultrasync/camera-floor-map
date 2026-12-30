@@ -1,4 +1,4 @@
-"""The clicking screen: one local page, and the two commands that open it."""
+"""The clicking screen: one local page, and the commands of the tool."""
 
 import argparse
 import json
@@ -12,6 +12,7 @@ from statistics import median
 import cv2
 import numpy as np
 
+from camera_floor_map.cameras import make_page
 from camera_floor_map.fit import FEWEST_PAIRS, fit, move, read_clicks, write_clicks
 
 
@@ -191,8 +192,15 @@ def main():
     commands.add_parser("demo", help="try it on a real room; saves to ./reading-room")
     own = commands.add_parser("open", help="the same screen for your own pictures")
     own.add_argument("folder", help="the folder with the floor map and the camera pictures")
+    commands.add_parser("cameras", help="one point in six cameras at once; saves ./linked-cameras.html")
     choice = parser.parse_args()
     try:
+        if choice.command == "cameras":
+            page = Path("linked-cameras.html").resolve()
+            page.write_text(make_page(Path(__file__).with_name("example_cameras")))
+            print(f"Saved {page}")
+            webbrowser.open(page.as_uri())
+            return
         folder = Path("reading-room" if choice.command == "demo" else choice.folder)
         if choice.command == "demo" and not folder.exists():
             shutil.copytree(Path(__file__).with_name("example"), folder)
