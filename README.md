@@ -3,13 +3,13 @@
 A fixed camera sees people and things at some pixel of its picture. This tool finds where on your floor map that
 pixel is. You click the same floor spots on the map and on the camera picture, and it works out the rest.
 
-It is for anyone who has a floor map and a fixed camera, and wants positions on the map without measuring the camera.
+It is for anyone with a floor map and a fixed camera who wants positions on the map without measuring the camera.
 
 ![A floor plan and a photo of the same reading room side by side, with numbered pairs](docs/screen.jpg)
 
 The example is a real room: a 1914 plan and a photo from about 2009. With each of
 its 29 desk corners left out in turn, the corner typically lands 0.4 of a foot from its place on the plan, and at most
-0.7 of a foot. Below, the desks drawn on the plan are laid over the photo.
+0.7 of a foot. Below, the plan's desks are laid over the photo.
 
 ![The desk outlines of the plan, moved onto the photo, follow the real desks](docs/plan-on-photo.jpg)
 
@@ -21,11 +21,11 @@ You need [uv](https://docs.astral.sh/uv/) and a web browser.
     cd camera-floor-map
     uv run floor demo
 
-A page opens with the reading room and its pairs: move the pointer over one picture and a ring marks the same place in
-the other. Use **Clear all pairs** to click your own. Press Ctrl+C in the terminal to stop.
+Move the pointer over one picture and a ring marks the same place in the other. Use **Clear all pairs** to click your
+own. Press Ctrl+C to stop.
 
-- Click a spot on the map, then the same spot on the camera picture. A magnifier shows the exact pixel.
-- Scroll to zoom. Drag a point to move it. **Undo** takes back the last change.
+- Click a spot on the map, then on the camera picture. A magnifier shows the exact pixel. **Undo** goes back.
+- Scroll to zoom. Drag a point to move it.
 - From 8 pairs you see an error in map pixels after every click. Aim for 30 pairs, spread over the whole floor.
 - A pair that is far off turns yellow: check it, and add pairs around it.
 - Clicks are kept as you make them. **Save the fit** writes the result.
@@ -38,7 +38,7 @@ Put the floor map in the folder as `plan.png`, and each camera picture as `<came
 [camera lens tool](https://github.com/pyultrasync/camera-lens-tool) can go inside it as it is; its corrected picture
 is used.
 
-The page is served on your computer only and loads nothing from the internet.
+The page stays on your computer and loads nothing from the internet.
 
 More: [several views, and floors with levels](docs/views-and-zones.md).
 
@@ -78,17 +78,25 @@ people's feet.
 | `top` | heads | head height |
 | `centre` | low boxes, trolleys | half the height of the thing |
 
-Tested with drawn figures, not a real detector: `bottom` is typically 0.26 m off. It fails when the feet are hidden
-(1.4 m) and at the edges of a view from straight above (1.3 to 1.8 m). [More on anchors](docs/anchors.md).
+Tested with drawn figures, no real detector: for a camera looking across the floor, `bottom` is typically 0.26 m off,
+or 1.4 m with hidden feet.
+
+A ceiling camera sees people lean away from the spot below it: near the edges `bottom` is 1.3 to 1.8 m off. Give that
+pixel, normally the picture's centre, and it is about 0.25 m:
+
+    footprints(boxes, "bottom", load("shop/ceiling_fit.json"), vanishing_point=(640, 360))
+
+![Drawn people seen from above, and their places on the map with and without the point](docs/seen-from-above.png)
+
+[More on anchors](docs/anchors.md).
 
 ## Limits
 
 - It works best on a picture whose lens curve is corrected first.
 - Points above the horizon of the picture have no place on the floor; ignore what `move` returns for them.
 - Trust it only inside the area you clicked. Outside, the error grows fast.
-- The clicks belong to one picture. If you move the camera or correct its lens again, click the pairs again.
+- If you move the camera or correct its lens again, click the pairs again.
 - A camera has one saved fit. Fitting it to a second map, or to another camera, replaces the first.
-- It is not on PyPI; install it from a clone as above.
 
 ## Development
 

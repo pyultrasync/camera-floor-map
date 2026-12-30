@@ -19,8 +19,13 @@ BOXES = [
     (12, 11, 15, 12, 1.0, (120, 160, 160)),
 ]
 MATS = [(1, 11, 3, 13, (92, 142, 232)), (17, 1, 19, 3, (178, 148, 76)), (9, 9, 11, 10, (120, 168, 96))]
-# Each camera hangs 6 metres up. Where it hangs and the floor spot it looks at, in metres.
-CAMERAS = {"door": ((0, 14), (8, 8)), "till": ((20, 14), (12, 8))}
+# Each camera hangs 6 metres up. Where it hangs and the floor spot it looks at, in metres, and its focal length in pixels.
+# The ceiling camera looks straight down; a hair to the side tells which way is up in its picture.
+CAMERAS = {
+    "door": ((0, 14), (8, 8), 620),
+    "till": ((20, 14), (12, 8), 620),
+    "ceiling": ((10, 7), (10, 6.999), 300),
+}
 
 # People in clear view of the door camera: where they stand and how tall they are, in metres
 PEOPLE = [
@@ -32,19 +37,31 @@ PEOPLE = [
     (2.4, 2.4, 1.75),
     (18.5, 11.5, 1.7),
 ]
+# In clear view of the ceiling camera, all around the edges of its picture and one right under it
+PEOPLE_BELOW = [
+    (1.5, 2.6, 1.7),
+    (3, 7, 1.8),
+    (2, 11.4, 1.6),
+    (10, 11.5, 1.7),
+    (18, 11.2, 1.9),
+    (17, 7.5, 1.5),
+    (18, 2.8, 1.75),
+    (10, 2.4, 1.8),
+    (10.1, 7.1, 1.7),
+]
 BODY_WIDTH = 0.45
 
 
 def camera_matrix(name):
     """Return the 3 x 4 matrix that takes map pixels and a height in map pixels to camera pixels."""
-    (x, y), look_at = CAMERAS[name]
+    (x, y), look_at, focal = CAMERAS[name]
     position = np.array([x, y, 6.0]) * METRE
     ahead = np.array([*look_at, 0.0]) * METRE - position
     ahead /= np.linalg.norm(ahead)
     right = np.cross([0, 0, 1], ahead)  # y runs down on the map, which turns the usual order round
     right /= np.linalg.norm(right)
     turn = np.array([right, np.cross(right, ahead), ahead])
-    lens = np.array([[620, 0, WIDTH / 2], [0, 620, HEIGHT / 2], [0, 0, 1.0]])
+    lens = np.array([[focal, 0, WIDTH / 2], [0, focal, HEIGHT / 2], [0, 0, 1.0]])
     return lens @ turn @ np.column_stack([np.eye(3), -position])
 
 
@@ -133,10 +150,10 @@ def visible_spots(name):
 
 
 def write_shop(folder):
-    """Write the map and both cameras. The door camera has its pairs clicked already."""
+    """Write the map and the two slanted cameras. The door camera has its pairs clicked already."""
     folder.mkdir(exist_ok=True)
     cv2.imwrite(str(folder / "plan.png"), draw_map())
-    for name in CAMERAS:
+    for name in ("door", "till"):
         cv2.imwrite(str(folder / f"{name}.jpg"), draw_camera(name))
     on_map, on_camera = visible_spots("door")
     pairs = {"map": on_map[::2].tolist(), "camera": on_camera[::2].tolist()}
