@@ -1,0 +1,113 @@
+"""An invented shop: its floor map, and what two invented cameras in it would see. No real place is involved."""
+
+import cv2
+import numpy as np
+
+from camera_floor_map.fit import write_clicks
+
+METRE = 50  # map pixels
+FLOOR_WIDTH, FLOOR_HEIGHT = 20 * METRE, 14 * METRE
+WIDTH, HEIGHT = 1280, 720
+WALL = (214, 208, 200)
+# Shelves and counters in metres: left, top, right, bottom, height, colour
+BOXES = [
+    (5, 3, 6, 8, 1.4, (150, 120, 70)),
+    (8, 3, 9, 8, 1.4, (96, 150, 90)),
+    (11, 3, 12, 8, 1.4, (80, 130, 200)),
+    (14, 3, 15, 8, 1.4, (150, 110, 160)),
+    (5, 11, 8, 12, 1.0, (90, 170, 205)),
+    (12, 11, 15, 12, 1.0, (120, 160, 160)),
+]
+MATS = [(1, 11, 3, 13, (92, 142, 232)), (17, 1, 19, 3, (178, 148, 76)), (9, 9, 11, 10, (120, 168, 96))]
+# Each camera hangs 6 metres up. Where it hangs and the floor spot it looks at, in metres.
+CAMERAS = {"door": ((0, 14), (8, 8)), "till": ((20, 14), (12, 8))}
+
+
+def camera_matrix(name):
+    """Return the 3 x 4 matrix that takes map pixels and a height in map pixels to camera pixels."""
+    (x, y), look_at = CAMERAS[name]
+    position = np.array([x, y, 6.0]) * METRE
+    ahead = np.array([*look_at, 0.0]) * METRE - position
+    ahead /= np.linalg.norm(ahead)
+    right = np.cross([0, 0, 1], ahead)  # y runs down on the map, which turns the usual order round
+    right /= np.linalg.norm(right)
+    turn = np.array([right, np.cross(right, ahead), ahead])
+    lens = np.array([[620, 0, WIDTH / 2], [0, 620, HEIGHT / 2], [0, 0, 1.0]])
+    return lens @ turn @ np.column_stack([np.eye(3), -position])
+
+
+def seen(name, spots):
+    """Return the camera pixels of map spots, each with its height."""
+    x, y, depth = camera_matrix(name) @ np.column_stack([spots, np.ones(len(spots))]).T
+    return np.column_stack([x / depth, y / depth])
+
+
+def draw_floor():
+    floor = np.full((FLOOR_HEIGHT, FLOOR_WIDTH, 3), (236, 242, 245), np.uint8)
+    for left, top, right, bottom, colour in MATS:
+        cv2.rectangle(floor, (left * METRE, top * METRE), (right * METRE, bottom * METRE), colour, -1)
+    for x in range(0, FLOOR_WIDTH, METRE):
+        cv2.line(floor, (x, 0), (x, FLOOR_HEIGHT), (190, 184, 178), 2)
+    for y in range(0, FLOOR_HEIGHT, METRE):
+        cv2.line(floor, (0, y), (FLOOR_WIDTH, y), (190, 184, 178), 2)
+    return floor
+
+
+def draw_map():
+    plan = draw_floor()
+    for left, top, right, bottom, _, colour in BOXES:
+        corners = (left * METRE, top * METRE), (right * METRE, bottom * METRE)
+        cv2.rectangle(plan, *corners, colour, -1)
+        cv2.rectangle(plan, *corners, (70, 60, 50), 3)
+    return plan
+
+
+def draw_boxes(picture, name, colours, edge):
+    """Draw every box as the camera sees it, the furthest first."""
+    position = np.array(CAMERAS[name][0])
+    order = sorted(
+        range(len(BOXES)),
+        key=lambda i: -np.hypot(*(np.add(BOXES[i][:2], BOXES[i][2:4]) / 2 - position)),
+    )
+    for i in order:
+        left, top, right, bottom, height, _ = BOXES[i]
+        around = [(left, top), (right, top), (right, bottom), (left, bottom)]
+        low, high = (seen(name, [(x * METRE, y * METRE, z * METRE) for x, y in around]) for z in (0, height))
+        sides = [np.array([low[k], low[k - 1], high[k - 1], high[k]]) for k in range(4)]
+        distance = [np.hypot(*(np.add(around[k], around[k - 1]) / 2 - position)) for k in range(4)]
+        faces = [sides[k] for k in np.argsort(distance)[::-1]] + [high]
+        for face, light in zip(faces, (0.7, 0.7, 0.7, 0.8, 1), strict=True):
+            corners = [np.rint(face).astype(int)]
+            cv2.fillPoly(picture, corners, [int(c * light) for c in colours[i]], cv2.LINE_AA)
+            cv2.polylines(picture, corners, True, edge, 2, cv2.LINE_AA)
+
+
+def draw_camera(name):
+    floor_to_picture = camera_matrix(name)[:, [0, 1, 3]]
+    picture = cv2.warpPerspective(
+        draw_floor(), floor_to_picture, (WIDTH, HEIGHT), flags=cv2.INTER_AREA, borderValue=WALL
+    )
+    draw_boxes(picture, name, [box[5] for box in BOXES], (70, 60, 50))
+    return picture
+
+
+def visible_spots(name):
+    """Return the floor tile corners this camera can see, on the map and in its picture."""
+    hidden = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
+    draw_boxes(hidden, name, [(255, 255, 255)] * len(BOXES), (255, 255, 255))
+    spots = np.array([(x * METRE, y * METRE) for y in range(1, 14) for x in range(1, 20)])
+    pixels = np.rint(seen(name, [(*spot, 0) for spot in spots])).astype(int)
+    kept = [10 <= x < WIDTH - 10 and 10 <= y < HEIGHT - 10 and not hidden[y, x].any() for x, y in pixels]
+    return spots[kept], pixels[kept]
+
+
+def write_shop(folder):
+    """Write the map and both cameras. The door camera has its pairs clicked already."""
+    folder.mkdir(exist_ok=True)
+    cv2.imwrite(str(folder / "plan.png"), draw_map())
+    for name in CAMERAS:
+        cv2.imwrite(str(folder / f"{name}.jpg"), draw_camera(name))
+    clicks_file = folder / "plan_door_matched_points.csv"
+    if not clicks_file.exists():
+        on_map, on_camera = visible_spots("door")
+        write_clicks(clicks_file, "door", {"map": on_map[::2].tolist(), "camera": on_camera[::2].tolist()})
