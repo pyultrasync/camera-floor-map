@@ -2,7 +2,7 @@
 
 import argparse
 import json
-import pickle
+import shutil
 import webbrowser
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,8 +12,7 @@ from statistics import median
 import cv2
 import numpy as np
 
-from camera_floor_map import invented
-from camera_floor_map.fit import FEWEST_PAIRS, fit, left_out_errors, move, read_clicks, write_clicks
+from camera_floor_map.fit import FEWEST_PAIRS, fit, move, read_clicks, write_clicks
 
 
 def find_pictures(folder):
@@ -75,22 +74,27 @@ class Screen:
     def check(self, map_name, view):
         """Say how far pairs land from their place on the map when worked out from the other pairs."""
         on_map, on_camera = self.pairs(map_name, view)
-        if len(on_map) < FEWEST_PAIRS:
-            return {"error": None}
-        errors = left_out_errors(on_camera, on_map)
-        return {"error": median(errors), "worst": max(errors)}
+        found = fit(on_camera, on_map)
+        if not found:
+            return {"error": None, "errors": []}
+        fitted, errors = found
+        return {"error": median(errors), "errors": errors, "fit": fitted["fit"]}
 
     def save(self, map_name, view, also):
         """Save the fit, and give the same clicks and fit to other views of the same camera."""
         on_map, on_camera = self.pairs(map_name, view)
-        if len(on_map) < FEWEST_PAIRS:
-            raise ValueError(f"Not saved: a fit needs {FEWEST_PAIRS} pairs and there are {len(on_map)}")
-        # numpy 2 renamed the module that a pickled array names; the old name opens in every numpy.
-        saved = pickle.dumps(fit(on_camera, on_map), protocol=2).replace(b"numpy._core", b"numpy.core")
+        found = fit(on_camera, on_map)
+        if not found:
+            raise ValueError(
+                f"Not saved: a fit needs {FEWEST_PAIRS} pairs of different spots, not nearly on one line"
+            )
+        picture = next(name for name in self.pictures if view in (name, *self.zones[name]))
+        height, width = cv2.imread(str(self.pictures[picture])).shape[:2]
+        saved = json.dumps(found[0] | {"picture_size": [width, height]})
         for name in also:
             write_clicks(self.clicks_file(map_name, name), name, {"map": on_map, "camera": on_camera})
         for name in [view, *also]:
-            (self.folder / f"{name}_camera_transformation.p").write_bytes(saved)
+            (self.folder / f"{name}_fit.json").write_text(saved + "\n")
 
     def view_at(self, picture_name, point):
         """Return the zone that holds a camera point, the last one if they overlap, or the whole picture."""
@@ -104,14 +108,14 @@ class Screen:
         """Return where a point of one picture lies in the other, or None where nothing is fitted yet."""
         for view in [picture_name, *self.zones[picture_name]]:
             on_map, on_camera = self.pairs(map_name, view)
-            if len(on_map) < FEWEST_PAIRS:
+            # The way back has its own fit: the saved one only goes from the camera to the map.
+            found = fit(on_camera, on_map) if side == "camera" else fit(on_map, on_camera)
+            if not found:
                 continue
-            if side == "camera":
-                camera_point, found = point, move([point], fit(on_camera, on_map))[0]
-            else:  # the way back has its own fit: the saved one only goes from the camera to the map
-                camera_point = found = move([point], fit(on_map, on_camera))[0]
+            place = move([point], found[0])[0]
+            camera_point = point if side == "camera" else place
             if self.view_at(picture_name, camera_point) == view:
-                return found.tolist()
+                return place.tolist()
 
 
 def make_server(screen):
@@ -184,13 +188,14 @@ def show(screen):
 def main():
     parser = argparse.ArgumentParser(prog="floor", description="Match a camera picture to a floor map.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("demo", help="try it on a drawn shop; saves to ./floor-demo")
+    commands.add_parser("demo", help="try it on a real room; saves to ./reading-room")
     own = commands.add_parser("open", help="the same screen for your own pictures")
     own.add_argument("folder", help="the folder with the floor map and the camera pictures")
     choice = parser.parse_args()
     try:
-        if choice.command == "demo":
-            invented.write_shop(Path("floor-demo"))
-        show(Screen("floor-demo" if choice.command == "demo" else choice.folder))
+        folder = Path("reading-room" if choice.command == "demo" else choice.folder)
+        if choice.command == "demo" and not folder.exists():
+            shutil.copytree(Path(__file__).with_name("example"), folder)
+        show(Screen(folder))
     except (OSError, ValueError) as problem:
         parser.exit(1, f"{problem}\n")
