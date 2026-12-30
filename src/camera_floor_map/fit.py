@@ -44,6 +44,18 @@ def move(points, fitted):
     return moved[:, :2] / moved[:, 2:]
 
 
+def footprints(boxes, anchor, fitted):
+    """Move one point of each detection box to the map: the middle of its bottom edge, its centre, or of its top edge.
+
+    A box is left, top, right, bottom in camera pixels. The fit must be clicked at the height of that point.
+    """
+    left, top, right, bottom = np.reshape(boxes, (-1, 4)).T
+    heights = {"bottom": bottom, "centre": (top + bottom) / 2, "top": top}
+    if anchor not in heights:
+        raise ValueError(f"The anchor is bottom, centre or top, not {anchor}")
+    return move(np.column_stack([(left + right) / 2, heights[anchor]]), fitted)
+
+
 def left_out_errors(solve, points, targets):
     """How far each pair lands from its target when only the other pairs are used. None if they do not settle it."""
     points, targets = np.array(points), np.array(targets)
