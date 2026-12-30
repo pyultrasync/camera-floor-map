@@ -1,16 +1,15 @@
 import json
-import pickle
 import threading
 from http.client import HTTPConnection
 from pathlib import Path
 
 import cv2
+import invented
 import numpy as np
 import pytest
 
-from camera_floor_map import invented
 from camera_floor_map import screen as screen_module
-from camera_floor_map.fit import read_clicks, write_clicks
+from camera_floor_map.fit import fit, load, move, read_clicks, write_clicks
 from camera_floor_map.screen import Screen, make_server
 
 RECORDED = np.load(Path(__file__).with_name("recorded_clicks.npz"))
@@ -48,7 +47,7 @@ def test_a_large_map_is_followed_as_well_as_a_small_one(shop):
     assert np.median(np.linalg.norm(found - on_camera, axis=1)) < 3
 
 
-def test_save_writes_the_recorded_fit_for_every_view(tmp_path):
+def test_save_writes_one_fit_for_every_view(tmp_path):
     names = ["cam1", "cam2", "cam3"]
     for name in ["plan", *names]:
         blank_picture(tmp_path / f"{name}.png")
@@ -58,13 +57,13 @@ def test_save_writes_the_recorded_fit_for_every_view(tmp_path):
     screen.save("plan", "cam1", names[1:])
     assert (tmp_path / "plan_cam1_matched_points.csv").read_text().endswith("plan,5,5\n")
     assert read_clicks(tmp_path / "plan_cam3_matched_points.csv") == clicks
-    assert sorted(path.name for path in tmp_path.glob("*.p")) == RECORDED["views/fit_names"].tolist()
-    for path in tmp_path.glob("*.p"):
-        fitted = pickle.loads(path.read_bytes())
-        assert b"numpy.core.multiarray" in path.read_bytes()  # the name that older numpy versions know
-        assert fitted.shape == (15, 2) and fitted.dtype == RECORDED["views/fit"].dtype
-        moved = screen_module.move(RECORDED["views/probe"], fitted)
-        assert np.abs(moved - RECORDED["views/moved"]).max() < 1
+    assert sorted(path.name for path in tmp_path.glob("*.json")) == [f"{name}_fit.json" for name in names]
+    for path in tmp_path.glob("*.json"):
+        saved = load(path)
+        assert saved["picture_size"] == [1280, 720]
+        moved = move(RECORDED["views/probe"], saved)
+        assert np.abs(moved - RECORDED["views/moved"]).max() < 5
+        assert screen.follow("plan", "cam1", "camera", [640, 400]) == move([[640, 400]], saved)[0].tolist()
 
 
 def test_each_zone_uses_its_own_fit(tmp_path):
@@ -79,7 +78,7 @@ def test_each_zone_uses_its_own_fit(tmp_path):
     screen.change_clicks("plan", "cam1area1", recorded_clicks("zone"))
     probe = RECORDED["zone/probe"].tolist()
     found = [screen.follow("plan", "cam1", "camera", point) for point in probe]
-    assert np.abs(found - RECORDED["zones/moved"]).max() < 1
+    assert np.abs(found - RECORDED["zones/moved"]).max() < 5
     back = [
         screen.follow("plan", "cam1", "map", point) for point in ([700, 480], found[probe.index([900, 220])])
     ]
@@ -104,19 +103,19 @@ def test_a_camera_can_take_the_place_of_the_map(shop):
     assert np.median(np.linalg.norm(np.subtract(found, [b for _, b in both]), axis=1)) < 15
 
 
-def test_no_fit_from_fewer_than_15_pairs(shop):
+def test_no_fit_from_fewer_than_8_pairs(shop):
     screen = Screen(shop)
     clicks = read_clicks(shop / "plan_door_matched_points.csv")
-    few = {side: points[:14] for side, points in clicks.items()}
-    assert screen.change_clicks("plan", "door", few) == {"error": None}
+    few = {side: points[::8][:7] for side, points in clicks.items()}
+    assert screen.change_clicks("plan", "door", few) == {"error": None, "errors": []}
     assert screen.follow("plan", "door", "camera", [600, 400]) is None
-    with pytest.raises(ValueError, match="needs 15 pairs and there are 14"):
+    with pytest.raises(ValueError, match="needs 8 pairs"):
         screen.save("plan", "door", [])
-    assert not list(shop.glob("*.p"))
-    enough = {side: points[:15] for side, points in clicks.items()}
+    assert not list(shop.glob("*.json"))
+    enough = {side: points[::8][:8] for side, points in clicks.items()}
     assert screen.change_clicks("plan", "door", enough)["error"] > 0
     screen.save("plan", "door", [])
-    assert [path.name for path in shop.glob("*.p")] == ["door_camera_transformation.p"]
+    assert [path.name for path in shop.glob("*.json")] == ["door_fit.json"]
 
 
 def test_a_folder_saved_by_the_lens_tool_offers_its_corrected_picture(tmp_path):
@@ -135,12 +134,6 @@ def test_a_folder_without_two_pictures_is_refused(tmp_path):
         Screen(tmp_path)
 
 
-def test_demo_keeps_the_pairs_of_the_last_time(shop):
-    (shop / "plan_door_matched_points.csv").write_text("plan,1,2\n")
-    invented.write_shop(shop)
-    assert (shop / "plan_door_matched_points.csv").read_text() == "plan,1,2\n"
-
-
 @pytest.mark.parametrize("headers", [{"Host": "example.com"}, {"Origin": "http://example.com"}])
 def test_other_web_sites_are_refused(shop, headers):
     with make_server(Screen(shop)) as server:
@@ -154,18 +147,32 @@ def test_other_web_sites_are_refused(shop, headers):
                 connection.close()
         finally:
             server.shutdown()
-    assert not list(shop.glob("*.p"))
+    assert not list(shop.glob("*.json"))
 
 
 def test_commands_open_the_screen(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     shown = []
-    monkeypatch.setattr(screen_module, "show", lambda screen: shown.append(screen.folder))
-    for arguments in (["demo"], ["open", "floor-demo"]):
-        monkeypatch.setattr("sys.argv", ["floor", *arguments])
-        screen_module.main()
-    assert shown == [Path("floor-demo")] * 2
+    monkeypatch.setattr(screen_module, "show", shown.append)
+    monkeypatch.setattr("sys.argv", ["floor", "demo"])
+    screen_module.main()
+    shown[0].change_clicks("plan", "reading-room", {"map": [[1, 2]], "camera": []})
+    screen_module.main()  # the second time keeps the pairs of the first
+    monkeypatch.setattr("sys.argv", ["floor", "open", "reading-room"])
+    screen_module.main()
+    for screen in shown:
+        assert screen.open_clicks("plan", "reading-room")["clicks"] == {"map": [[1, 2]], "camera": []}
     monkeypatch.setattr("sys.argv", ["floor", "open", "nowhere"])
     with pytest.raises(SystemExit):
         screen_module.main()
     assert "needs a floor map" in capsys.readouterr().err
+
+
+def test_the_real_example_is_as_accurate_as_the_readme_says():
+    example = Path(screen_module.__file__).with_name("example")
+    clicks = read_clicks(example / "plan_reading-room_matched_points.csv")
+    fitted, errors = fit(clicks["camera"], clicks["map"])
+    feet = np.array(errors) * 50 / 476  # the drawn scale: 50 feet are 476 pixels
+    assert fitted["fit"] == "perspective"
+    assert round(np.median(feet), 1) == 0.4
+    assert round(feet.max(), 1) == 0.7

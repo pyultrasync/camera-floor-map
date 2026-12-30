@@ -66,6 +66,10 @@
 <script>
 const byId = id => document.getElementById(id);
 const DOT = 9, MAGNIFIED = 6, GLASS = 70;  // dot radius, magnifier strength and its radius, in screen pixels
+const KEPT = {
+  perspective: "The straight fit was kept: it suits a flat floor in a picture without lens curve.",
+  curved: "The curved fit was kept: it came closer than the straight one, as it does when the lens bends the picture.",
+};
 const other = {map: "camera", camera: "map"};
 // Per side: the picture, how it is placed (screen = picture * scale + left or top), the pointer and the found point.
 const sides = {map: {}, camera: {}};
@@ -75,7 +79,7 @@ let current = null;  // the names the clicks on screen belong to; nothing can be
 function forget() {
   current = null;
   clicks = {map: [], camera: []};
-  report = {error: null};
+  report = {error: null, errors: []};
   earlier = [];
   sides.map.found = sides.camera.found = null;
 }
@@ -165,6 +169,8 @@ function zoom(side, by, x = byId(side).clientWidth / 2, y = byId(side).clientHei
   draw(side);
 }
 
+// Far off is over three times the typical error, and enough to see on the map.
+const isFar = error => error > 3 * report.error && error > sides.map.picture.width / 200;
 const pairCount = () => Math.min(clicks.map.length, clicks.camera.length);
 
 function show() {
@@ -175,11 +181,14 @@ function show() {
     : `${pairs} pairs. Click a floor spot that you can find in both pictures.`;
   byId("map").parentElement.classList.toggle("wanted", ahead < 0);
   byId("camera").parentElement.classList.toggle("wanted", ahead > 0);
-  byId("error").textContent = report.error === null
-    ? `A fit needs ${fewest_pairs} pairs, so ${fewest_pairs - pairs} more. Spread them over the whole floor.`
-    : `Typical error ${report.error.toFixed(1)} map pixels, largest ${report.worst.toFixed(1)}: ` +
-      "each pair is left out in turn and worked out from the others." +
-      (pairs < 30 ? " More pairs, up to 30 or more, make the fit safer." : "");
+  byId("error").textContent = report.error !== null
+    ? `Typical error ${report.error.toFixed(1)} map pixels, largest ${Math.max(...report.errors).toFixed(1)}: ` +
+      "each pair is left out in turn and worked out from the others. " + KEPT[report.fit] +
+      (report.errors.some(isFar) ? " Yellow pairs are far off: check them, and add pairs around them." : "") +
+      (pairs < 30 ? " More pairs, up to 30 or more, make the fit safer." : "")
+    : pairs < fewest_pairs
+      ? `A fit needs ${fewest_pairs} pairs, so ${fewest_pairs - pairs} more. Spread them over the whole floor.`
+      : "The spots are nearly on one line, or some are the same. Click some to the side of them.";
   byId("undo").disabled = !earlier.length;
   byId("clear").disabled = !clicks.map.length && !clicks.camera.length;
   draw("map");
@@ -212,14 +221,15 @@ function draw(side) {
   pen.textBaseline = "middle";
   clicks[side].forEach((point, i) => {
     const [x, y] = onScreen(point);
-    pen.fillStyle = i < pairCount() ? "#20242c" : "#c4500c";
+    const far = i < pairCount() && isFar(report.errors[i]);
+    pen.fillStyle = far ? "#ffd21f" : i < pairCount() ? "#20242c" : "#c4500c";
     pen.strokeStyle = "#fff";
     pen.lineWidth = 1.5;
     pen.beginPath();
     pen.arc(x, y, DOT, 0, 2 * Math.PI);
     pen.fill();
     pen.stroke();
-    pen.fillStyle = "#fff";
+    pen.fillStyle = far ? "#20242c" : "#fff";
     pen.fillText(i + 1, x, y + 0.5);
   });
   if (found) {
@@ -370,7 +380,7 @@ onClick("save", async () => {
   await saved;
   const also = [...byId("others").querySelectorAll(":checked")].map(box => box.value);
   await call("/save", {map_name: mapName(), view: viewName(), also});
-  const files = [viewName(), ...also].map(name => `${name}_camera_transformation.p`);
+  const files = [viewName(), ...also].map(name => `${name}_fit.json`);
   say(`Saved ${files.join(", ")} in ${state.folder}`);
 });
 document.onkeydown = event => {

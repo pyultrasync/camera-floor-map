@@ -107,7 +107,6 @@ def write_shop(folder):
     cv2.imwrite(str(folder / "plan.png"), draw_map())
     for name in CAMERAS:
         cv2.imwrite(str(folder / f"{name}.jpg"), draw_camera(name))
-    clicks_file = folder / "plan_door_matched_points.csv"
-    if not clicks_file.exists():
-        on_map, on_camera = visible_spots("door")
-        write_clicks(clicks_file, "door", {"map": on_map[::2].tolist(), "camera": on_camera[::2].tolist()})
+    on_map, on_camera = visible_spots("door")
+    pairs = {"map": on_map[::2].tolist(), "camera": on_camera[::2].tolist()}
+    write_clicks(folder / "plan_door_matched_points.csv", "door", pairs)

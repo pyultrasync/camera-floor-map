@@ -2,11 +2,11 @@
 
 import threading
 
+import invented
 import numpy as np
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
-from camera_floor_map import invented
 from camera_floor_map.fit import read_clicks
 from camera_floor_map.screen import Screen, make_server
 
@@ -58,15 +58,15 @@ def test_click_pairs_until_there_is_a_fit_and_save_it(page, shop):
         click(page, "map", on_map[i])
         expect(page.locator("#next")).to_have_text(f"Now click point {i + 1} on the camera picture.")
         click(page, "camera", on_camera[i])
-        text = f"so {14 - i} more" if i < 14 else "Typical error"
+        text = f"so {7 - i} more" if i < 7 else "Typical error"
         expect(page.locator("#error")).to_contain_text(text)
     clicks = saved(page, shop, "till")
     # A screen pixel covers more than one picture pixel here, so a click can be a pixel or two beside the spot.
     assert np.abs(np.subtract(clicks["map"], on_map)).max() <= 2
     assert np.abs(np.subtract(clicks["camera"], on_camera)).max() <= 2
     page.locator("#save").click()
-    expect(page.locator("#message")).to_contain_text("Saved till_camera_transformation.p")
-    assert (shop / "till_camera_transformation.p").exists()
+    expect(page.locator("#message")).to_contain_text("Saved till_fit.json")
+    assert (shop / "till_fit.json").exists()
 
 
 def test_undo_drag_and_clear(page, shop):
@@ -104,6 +104,38 @@ def test_pointing_in_one_picture_marks_the_same_place_in_the_other(page, side):
     assert np.abs(np.subtract(found, there[middle])).max() < 8
     page.mouse.move(5, 5)
     page.wait_for_function(f"!asking && !sides.{other}.found")
+
+
+def test_a_pair_that_is_far_off_turns_yellow(page, shop):
+    clicks = saved(page, shop)
+    colour = """([side, i]) => { const {scale, left, top} = sides[side], [x, y] = clicks[side][i];
+        const at = [left + (x + 0.5) * scale, top + (y + 0.5) * scale - 7].map(n => Math.round(n * devicePixelRatio));
+        return [...byId(side).getContext('2d').getImageData(...at, 1, 1).data].slice(0, 3); }"""
+    dark, yellow = [32, 36, 44], [255, 210, 31]
+    assert page.evaluate(colour, ["map", 20]) == dark
+    x, y = clicks["map"][20]
+    page.mouse.move(*spot(page, "map", (x, y)))
+    page.mouse.down()
+    page.mouse.move(*spot(page, "map", (x + 60, y)), steps=5)
+    page.mouse.up()
+    expect(page.locator("#error")).to_contain_text("Yellow pairs are far off")
+    assert page.evaluate(colour, ["map", 20]) == page.evaluate(colour, ["camera", 20]) == yellow
+    assert page.evaluate(colour, ["map", 40]) == dark
+
+
+def test_spots_nearly_on_one_line_are_not_fitted(page, shop):
+    page.locator("#view-name").select_option("till")
+    expect(page.locator("#next")).to_contain_text("0 pairs")
+    on_map, on_camera = invented.visible_spots("till")
+    row = np.flatnonzero(on_map[:, 1] == 10 * invented.METRE)[::2]
+    assert len(row) >= 8
+    for on_the_map, on_the_camera in zip(on_map[row], on_camera[row], strict=True):
+        click(page, "map", on_the_map)
+        click(page, "camera", on_the_camera)
+    expect(page.locator("#error")).to_contain_text("nearly on one line")
+    page.locator("#save").click()
+    expect(page.locator("#message")).to_contain_text("Not saved")
+    assert not (shop / "till_fit.json").exists()
 
 
 def test_zoom_and_move_keep_clicks_on_the_right_spot(page, shop):
@@ -158,9 +190,7 @@ def test_one_set_of_clicks_for_several_views(page, shop):
     page.locator("#sharing summary").click()
     page.locator("#others input[value=till]").check()
     page.locator("#save").click()
-    expect(page.locator("#message")).to_contain_text(
-        "door_camera_transformation.p, till_camera_transformation.p"
-    )
+    expect(page.locator("#message")).to_contain_text("door_fit.json, till_fit.json")
     assert saved(page, shop, "till") == saved(page, shop, "door")
 
 
