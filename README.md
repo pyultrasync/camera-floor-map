@@ -79,7 +79,7 @@ people's feet.
 | `centre` | low boxes, trolleys | half the height of the thing |
 
 Tested with drawn figures, not a real detector: `bottom` is typically 0.26 m off. It fails when the feet are hidden
-(1.4 m) and at the edges of a view from straight above (0.65 m). [More on anchors](docs/anchors.md).
+(1.4 m) and at the edges of a view from straight above (1.3 to 1.8 m). [More on anchors](docs/anchors.md).
 
 ## Limits
 
