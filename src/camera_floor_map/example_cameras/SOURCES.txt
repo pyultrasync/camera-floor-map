@@ -1,0 +1,20 @@
+Rendered scene Warehouse_014 of PhysicalAI-SmartSpaces, by NVIDIA. The people are rendered too.
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces
+
+plan.jpg
+  The map of the scene, cropped, turned a quarter and brightened.
+
+camera-1.jpg to camera-6.jpg
+  Cameras 0000, 0004, 0003, 0002, 0006 and 0010, made smaller.
+
+camera-1.mp4 to camera-6.mp4
+  Nine seconds of the same cameras, made smaller.
+
+walk.json
+  The places and boxes of one person, from the positions that come with the scene. A box is left out where the person
+  is mostly hidden.
+
+plan_camera-N_matched_points.csv
+  24 matched pairs per camera. They were not clicked by hand: they were computed from the scene's camera data, with
+  random errors of about one pixel added on both sides.

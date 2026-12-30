@@ -51,6 +51,7 @@ def saved(page, shop, view="door"):
 def test_click_pairs_until_there_is_a_fit_and_save_it(page, shop):
     page.locator("#view-name").select_option("till")
     expect(page.locator("#next")).to_contain_text("0 pairs")
+    page.evaluate("saved")  # the new picture is there
     on_map, on_camera = invented.visible_spots("till")
     on_map, on_camera = on_map[::7], on_camera[::7]
     assert len(on_map) == 17
