@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Camera floor map</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #20242c; --soft: #5d6675; --line: #dcdfe5; --accent: #c4500c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 15px/1.4 system-ui, sans-serif;
+    color: var(--ink); background: #f5f6f8; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 20px;
+    background: #fff; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0 auto 0 0; }
+  button, select { font: inherit; padding: 6px 14px; border: 1px solid #b9bfca; border-radius: 6px; background: #fff;
+    color: inherit; cursor: pointer; }
+  button:hover:enabled { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .status { padding: 10px 20px; }
+  .status p { margin: 0; min-height: 21px; overflow-wrap: anywhere; }
+  #next { font-weight: 600; font-size: 17px; }
+  #error, #help { color: var(--soft); }
+  #others { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+  main { flex: 1; min-height: 300px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 20px 16px; }
+  section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .bar label { font-weight: 600; margin-right: auto; }
+  .bar select { padding: 3px 8px; margin-left: 6px; max-width: 220px; }
+  .bar button { padding: 2px 10px; font-size: 13px; }
+  .box { flex: 1; min-height: 0; position: relative; background: #20242c; border: 3px solid transparent; }
+  .box.wanted { border-color: var(--accent); }
+  canvas { position: absolute; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+</style>
+<header>
+  <h1>Camera floor map</h1>
+  <button id="undo" disabled>Undo</button>
+  <button id="clear">Clear all pairs</button>
+  <button id="save" class="main">Save the fit</button>
+</header>
+<div class="status">
+  <p id="next"></p>
+  <p id="error"></p>
+  <p id="message" role="status"></p>
+  <p id="help">Click to add a point. Drag a point to move it. Scroll to zoom, and drag the picture to move around.</p>
+  <details id="sharing"><summary>Use these pairs for other views of this camera</summary>
+    <div>Save then gives the ticked views the same pairs and fit, in place of their own.</div>
+    <div id="others"></div></details>
+</div>
+<main>
+  <section>
+    <div class="bar"><label>Floor map <select id="map-name"></select></label>
+      <button data-zoom="map" data-by="1.5" aria-label="Zoom into the floor map">+</button>
+      <button data-zoom="map" data-by="0.667" aria-label="Zoom out of the floor map">&minus;</button>
+      <button data-whole="map">Whole map</button></div>
+    <div class="box"><canvas id="map" role="img" aria-label="Floor map"></canvas></div>
+  </section>
+  <section>
+    <div class="bar"><label>Camera picture <select id="view-name"></select></label>
+      <button data-zoom="camera" data-by="1.5" aria-label="Zoom into the camera picture">+</button>
+      <button data-zoom="camera" data-by="0.667" aria-label="Zoom out of the camera picture">&minus;</button>
+      <button data-whole="camera">Whole picture</button></div>
+    <div class="box"><canvas id="camera" role="img" aria-label="Camera picture"></canvas></div>
+  </section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const DOT = 9, MAGNIFIED = 6, GLASS = 70;  // dot radius, magnifier strength and its radius, in screen pixels
+const other = {map: "camera", camera: "map"};
+// Per side: the picture, how it is placed (screen = picture * scale + left or top), the pointer and the found point.
+const sides = {map: {}, camera: {}};
+let state, clicks, report, earlier;
+let current = null;  // the names the clicks on screen belong to; nothing can be clicked before they are read
+
+function forget() {
+  current = null;
+  clicks = {map: [], camera: []};
+  report = {error: null};
+  earlier = [];
+  sides.map.found = sides.camera.found = null;
+}
+
+function say(text) { byId("message").textContent = text; }
+
+async function call(path, given) {
+  const options = given ? {method: "POST", body: JSON.stringify(given)} : {};
+  const answer = await fetch(path, options).catch(() => {
+    throw Error("The tool is not running any more. Start it again in the terminal, then use the new page.");
+  });
+  if (!answer.ok) throw Error(await answer.text());
+  return answer;
+}
+
+const mapName = () => byId("map-name").value;
+const viewName = () => byId("view-name").value;
+const pictureName = () => byId("view-name").selectedOptions[0].dataset.picture;
+
+// One view for each camera picture, and one for each zone in it that has its own fit.
+function views() {
+  return Object.keys(state.pictures).flatMap(picture => [
+    {name: picture, picture, label: `${picture} (${state.pictures[picture]})`},
+    ...Object.keys(state.zones[picture]).map((name, i) => ({name, picture, label: `${picture}, zone ${i + 1}`})),
+  ]);
+}
+
+function listViews(wanted) {
+  const shown = views().filter(view => ![mapName(), "plan"].includes(view.picture));
+  byId("view-name").replaceChildren(...shown.map(view => {
+    const option = new Option(view.label, view.name);
+    option.dataset.picture = view.picture;
+    return option;
+  }));
+  if (shown.some(view => view.name === wanted)) byId("view-name").value = wanted;
+}
+
+function listOthers() {
+  const names = [...byId("view-name").options].filter(option => !option.selected);
+  byId("sharing").hidden = !names.length;
+  byId("others").replaceChildren(...names.map(option => {
+    const label = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = option.value;
+    label.append(box, " " + option.text);
+    return label;
+  }));
+}
+
+async function openPair() {
+  say("");
+  forget();
+  show();
+  listOthers();
+  const names = Object.keys(state.pictures);
+  for (const [side, name] of [["map", mapName()], ["camera", pictureName()]]) {
+    if (sides[side].name === name) continue;
+    const blob = await (await call(`/picture/${names.indexOf(name)}`)).blob();
+    const picture = await createImageBitmap(blob).catch(() => { throw Error(`${name} is not a readable picture`); });
+    sides[side] = {name, picture};
+    showWhole(side);
+  }
+  const chosen = {map_name: mapName(), view: viewName()};
+  ({clicks, ...report} = await (await call("/open", chosen)).json());
+  current = chosen;
+  show();
+}
+
+function openNext() {
+  forget();
+  saved = saved.then(openPair).catch(problem => say(problem.message));
+}
+
+function showWhole(side) {
+  const {picture} = sides[side], {clientWidth, clientHeight} = byId(side);
+  const scale = Math.min(clientWidth / picture.width, clientHeight / picture.height);
+  Object.assign(sides[side], {scale, whole: true, left: (clientWidth - picture.width * scale) / 2,
+    top: (clientHeight - picture.height * scale) / 2});
+}
+
+function zoom(side, by, x = byId(side).clientWidth / 2, y = byId(side).clientHeight / 2) {
+  const place = sides[side], scale = Math.min(40, Math.max(0.05, place.scale * by));
+  place.left = x - (x - place.left) * scale / place.scale;
+  place.top = y - (y - place.top) * scale / place.scale;
+  place.scale = scale;
+  place.whole = false;
+  draw(side);
+}
+
+const pairCount = () => Math.min(clicks.map.length, clicks.camera.length);
+
+function show() {
+  const pairs = pairCount(), {fewest_pairs} = state;
+  const ahead = Math.sign(clicks.map.length - clicks.camera.length);
+  byId("next").textContent = ahead
+    ? `Now click point ${pairs + 1} on the ${ahead > 0 ? "camera picture" : "floor map"}.`
+    : `${pairs} pairs. Click a floor spot that you can find in both pictures.`;
+  byId("map").parentElement.classList.toggle("wanted", ahead < 0);
+  byId("camera").parentElement.classList.toggle("wanted", ahead > 0);
+  byId("error").textContent = report.error === null
+    ? `A fit needs ${fewest_pairs} pairs, so ${fewest_pairs - pairs} more. Spread them over the whole floor.`
+    : `Typical error ${report.error.toFixed(1)} map pixels, largest ${report.worst.toFixed(1)}: ` +
+      "each pair is left out in turn and worked out from the others." +
+      (pairs < 30 ? " More pairs, up to 30 or more, make the fit safer." : "");
+  byId("undo").disabled = !earlier.length;
+  byId("clear").disabled = !clicks.map.length && !clicks.camera.length;
+  draw("map");
+  draw("camera");
+}
+
+function draw(side) {
+  const canvas = byId(side), {picture, scale, left, top, pointer, found} = sides[side];
+  if (!picture) return;
+  const sharp = window.devicePixelRatio;
+  canvas.width = canvas.clientWidth * sharp;  // setting the size also clears it
+  canvas.height = canvas.clientHeight * sharp;
+  const pen = canvas.getContext("2d");
+  pen.scale(sharp, sharp);
+  pen.imageSmoothingEnabled = scale < 2;
+  pen.drawImage(picture, left, top, picture.width * scale, picture.height * scale);
+  const onScreen = ([x, y]) => [left + (x + 0.5) * scale, top + (y + 0.5) * scale];
+  if (side === "camera") {
+    pen.strokeStyle = "#1d4ed8";
+    pen.lineWidth = 2;
+    for (const outline of Object.values(state.zones[pictureName()])) {
+      pen.beginPath();
+      outline.forEach(point => pen.lineTo(...onScreen(point)));
+      pen.closePath();
+      pen.stroke();
+    }
+  }
+  pen.font = "600 11px system-ui";
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  clicks[side].forEach((point, i) => {
+    const [x, y] = onScreen(point);
+    pen.fillStyle = i < pairCount() ? "#20242c" : "#c4500c";
+    pen.strokeStyle = "#fff";
+    pen.lineWidth = 1.5;
+    pen.beginPath();
+    pen.arc(x, y, DOT, 0, 2 * Math.PI);
+    pen.fill();
+    pen.stroke();
+    pen.fillStyle = "#fff";
+    pen.fillText(i + 1, x, y + 0.5);
+  });
+  if (found) {
+    const [x, y] = onScreen(found);
+    for (const [colour, width] of [["#fff", 7], ["#e11d8f", 4]]) {
+      pen.strokeStyle = colour;
+      pen.lineWidth = width;
+      pen.beginPath();
+      pen.arc(x, y, 14, 0, 2 * Math.PI);
+      pen.stroke();
+    }
+  }
+  if (pointer && picturePoint(side, pointer)) drawGlass(pen, side, pointer);
+}
+
+// The magnifier sits beside the pointer, so the spot itself stays in sight.
+function drawGlass(pen, side, [x, y]) {
+  const {picture, scale, left, top} = sides[side], canvas = byId(side), strong = Math.max(scale * 2, MAGNIFIED);
+  const cx = x + (x > canvas.clientWidth / 2 ? -1 : 1) * (GLASS + 24);
+  const cy = Math.min(canvas.clientHeight - GLASS - 4, Math.max(GLASS + 4, y));
+  pen.save();
+  pen.beginPath();
+  pen.arc(cx, cy, GLASS, 0, 2 * Math.PI);
+  pen.fillStyle = "#20242c";
+  pen.fill();
+  pen.clip();
+  pen.imageSmoothingEnabled = false;
+  pen.drawImage(picture, cx - (x - left) / scale * strong, cy - (y - top) / scale * strong,
+    picture.width * strong, picture.height * strong);
+  pen.restore();
+  pen.strokeStyle = "#fff";
+  pen.lineWidth = 3;
+  pen.beginPath();
+  pen.arc(cx, cy, GLASS, 0, 2 * Math.PI);
+  pen.stroke();
+  pen.strokeStyle = "#e11d8f";
+  pen.lineWidth = 1;
+  pen.beginPath();
+  pen.moveTo(cx - 14, cy);
+  pen.lineTo(cx + 14, cy);
+  pen.moveTo(cx, cy - 14);
+  pen.lineTo(cx, cy + 14);
+  pen.stroke();
+}
+
+// The picture pixel under a screen point, or nothing outside the picture.
+function picturePoint(side, [x, y]) {
+  const {picture, scale, left, top} = sides[side];
+  const point = [Math.floor((x - left) / scale), Math.floor((y - top) / scale)];
+  if (point[0] >= 0 && point[1] >= 0 && point[0] < picture.width && point[1] < picture.height) return point;
+}
+
+let saved = Promise.resolve();  // writes go to the file one after the other, in the order they were made
+
+function changed(before) {
+  if (before) earlier.push(before);
+  say("");
+  const given = {...current, clicks: structuredClone(clicks)};
+  saved = saved.then(async () => { report = await (await call("/clicks", given)).json(); show(); })
+    .catch(problem => say(problem.message));
+  show();
+}
+
+// Show where the pointer is in the other picture. While one question is out, only the newest one waits.
+let asking = false, question;
+async function follow(side, point) {
+  question = {side, point};
+  if (asking) return;
+  asking = true;
+  try {
+    while (question) {
+      const now = question;
+      question = null;
+      const given = {map_name: mapName(), picture_name: pictureName(), side: now.side, point: now.point};
+      const found = now.point && await (await call("/follow", given)).json();
+      sides[now.side].found = null;
+      sides[other[now.side]].found = found;
+      draw(other[now.side]);
+    }
+  } catch (problem) { say(problem.message); }
+  asking = false;
+}
+
+function listen(side) {
+  const canvas = byId(side);
+  let held;  // what the pressed pointer holds: a point, or the picture itself
+  const dotAt = ([x, y]) => clicks[side].findLastIndex(([px, py]) => {
+    const {scale, left, top} = sides[side];
+    return Math.hypot(left + (px + 0.5) * scale - x, top + (py + 0.5) * scale - y) <= DOT;
+  });
+  canvas.onpointerdown = event => {
+    if (event.button || !current) return;
+    canvas.setPointerCapture(event.pointerId);
+    const start = [event.offsetX, event.offsetY];
+    held = {start, last: start, dot: dotAt(start), before: structuredClone(clicks), moved: false};
+  };
+  canvas.onpointermove = event => {
+    const now = [event.offsetX, event.offsetY], place = sides[side];
+    place.pointer = now;
+    if (held) {
+      held.moved ||= Math.hypot(now[0] - held.start[0], now[1] - held.start[1]) > 4;
+      if (held.moved && held.dot >= 0) {
+        clicks[side][held.dot] = picturePoint(side, now) || clicks[side][held.dot];
+      } else if (held.moved) {
+        place.left += now[0] - held.last[0];
+        place.top += now[1] - held.last[1];
+        place.whole = false;
+        held.last = now;
+      }
+    }
+    draw(side);
+    follow(side, picturePoint(side, now));
+  };
+  canvas.onpointerup = event => {
+    if (!held) return;
+    const {dot, before, moved} = held, point = picturePoint(side, [event.offsetX, event.offsetY]);
+    held = null;
+    if (moved && dot >= 0) return changed(before);
+    if (!moved && dot >= 0) say(`Point ${dot + 1} is already here. Zoom in to click another one beside it.`);
+    if (moved || dot >= 0 || !point) return;
+    clicks[side].push(point);
+    changed(before);
+  };
+  canvas.onpointerleave = () => {
+    sides[side].pointer = null;
+    draw(side);
+    follow(side, null);
+  };
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    zoom(side, Math.exp(-event.deltaY / 400), event.offsetX, event.offsetY);
+  }, {passive: false});
+}
+
+function onClick(id, action) {
+  byId(id).onclick = () => action().catch(problem => say(problem.message));
+}
+byId("undo").onclick = () => {
+  clicks = earlier.pop();
+  changed();
+};
+byId("clear").onclick = () => {
+  const before = clicks;
+  clicks = {map: [], camera: []};
+  changed(before);
+};
+onClick("save", async () => {
+  await saved;
+  const also = [...byId("others").querySelectorAll(":checked")].map(box => box.value);
+  await call("/save", {map_name: mapName(), view: viewName(), also});
+  const files = [viewName(), ...also].map(name => `${name}_camera_transformation.p`);
+  say(`Saved ${files.join(", ")} in ${state.folder}`);
+});
+document.onkeydown = event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "z") {
+    event.preventDefault();
+    byId("undo").click();
+  }
+};
+for (const button of document.querySelectorAll("[data-zoom]")) {
+  button.onclick = () => zoom(button.dataset.zoom, Number(button.dataset.by));
+}
+for (const button of document.querySelectorAll("[data-whole]")) {
+  button.onclick = () => {
+    showWhole(button.dataset.whole);
+    draw(button.dataset.whole);
+  };
+}
+byId("map-name").onchange = () => {
+  listViews(viewName());
+  openNext();
+};
+byId("view-name").onchange = openNext;
+const resized = new ResizeObserver(entries => {
+  for (const {target: {id}} of entries) {
+    if (sides[id].whole) showWhole(id);  // a zoomed picture stays where it was put
+    draw(id);
+  }
+});
+resized.observe(byId("map"));
+resized.observe(byId("camera"));
+listen("map");
+listen("camera");
+
+async function load() {
+  state = await (await call("/state")).json();
+  const names = Object.keys(state.pictures);
+  const maps = names.filter(name => names.some(camera => ![name, "plan"].includes(camera)));  // leaves a camera
+  byId("map-name").replaceChildren(...maps.map(name => new Option(`${name} (${state.pictures[name]})`, name)));
+  if (names.includes("plan")) byId("map-name").value = "plan";
+  listViews();
+  openNext();
+}
+load().catch(problem => say(problem.message));
+</script>
+</html>

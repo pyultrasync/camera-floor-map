@@ -1,0 +1,196 @@
+"""The clicking screen: one local page, and the two commands that open it."""
+
+import argparse
+import json
+import pickle
+import webbrowser
+from contextlib import suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from statistics import median
+
+import cv2
+import numpy as np
+
+from camera_floor_map import invented
+from camera_floor_map.fit import FEWEST_PAIRS, fit, left_out_errors, move, read_clicks, write_clicks
+
+
+def find_pictures(folder):
+    """Return the pictures in a folder and the folders in it, by name. A corrected picture stands for its camera."""
+    pictures = {}
+    for path in sorted([*folder.glob("*"), *folder.glob("*/*")]):
+        if path.suffix.lower() in (".jpg", ".jpeg", ".png"):
+            name = path.stem.removesuffix("_corrected")
+            if name not in pictures or path.stem != name:
+                pictures[name] = path
+    return pictures
+
+
+def zones_of(picture_name, picture):
+    """Return the outline of each zone that has a fit of its own, under the name its files carry."""
+    path = picture.with_name(f"{picture_name}_sub_areas.json")
+    outlines = json.loads(path.read_text()) if path.exists() else []
+    return {f"{picture_name}area{i}": outline for i, outline in enumerate(outlines, 1)}
+
+
+class Screen:
+    """What the page shows: the pictures of one folder and the pairs clicked on them. The files hold it all."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.look()
+
+    def look(self):
+        self.pictures = find_pictures(self.folder)
+        if len(self.pictures) < 2:
+            raise ValueError(f"{self.folder} needs a floor map and a camera picture, as .jpg or .png files")
+        self.zones = {name: zones_of(name, path) for name, path in self.pictures.items()}
+
+    def state(self):
+        self.look()
+        return {
+            "folder": str(self.folder.resolve()),
+            "pictures": {name: path.name for name, path in self.pictures.items()},
+            "zones": self.zones,
+            "fewest_pairs": FEWEST_PAIRS,
+        }
+
+    def clicks_file(self, map_name, view):
+        return self.folder / f"{map_name}_{view}_matched_points.csv"
+
+    def pairs(self, map_name, view):
+        """Return the points of the complete pairs, on the map and on the camera picture."""
+        clicks = read_clicks(self.clicks_file(map_name, view))
+        count = min(len(clicks["map"]), len(clicks["camera"]))
+        return clicks["map"][:count], clicks["camera"][:count]
+
+    def open_clicks(self, map_name, view):
+        return {"clicks": read_clicks(self.clicks_file(map_name, view))} | self.check(map_name, view)
+
+    def change_clicks(self, map_name, view, clicks):
+        write_clicks(self.clicks_file(map_name, view), view, clicks)
+        return self.check(map_name, view)
+
+    def check(self, map_name, view):
+        """Say how far pairs land from their place on the map when worked out from the other pairs."""
+        on_map, on_camera = self.pairs(map_name, view)
+        if len(on_map) < FEWEST_PAIRS:
+            return {"error": None}
+        errors = left_out_errors(on_camera, on_map)
+        return {"error": median(errors), "worst": max(errors)}
+
+    def save(self, map_name, view, also):
+        """Save the fit, and give the same clicks and fit to other views of the same camera."""
+        on_map, on_camera = self.pairs(map_name, view)
+        if len(on_map) < FEWEST_PAIRS:
+            raise ValueError(f"Not saved: a fit needs {FEWEST_PAIRS} pairs and there are {len(on_map)}")
+        # numpy 2 renamed the module that a pickled array names; the old name opens in every numpy.
+        saved = pickle.dumps(fit(on_camera, on_map), protocol=2).replace(b"numpy._core", b"numpy.core")
+        for name in also:
+            write_clicks(self.clicks_file(map_name, name), name, {"map": on_map, "camera": on_camera})
+        for name in [view, *also]:
+            (self.folder / f"{name}_camera_transformation.p").write_bytes(saved)
+
+    def view_at(self, picture_name, point):
+        """Return the zone that holds a camera point, the last one if they overlap, or the whole picture."""
+        view = picture_name
+        for zone, outline in self.zones[picture_name].items():
+            if cv2.pointPolygonTest(np.array(outline, np.float32), point, False) >= 0:
+                view = zone
+        return view
+
+    def follow(self, map_name, picture_name, side, point):
+        """Return where a point of one picture lies in the other, or None where nothing is fitted yet."""
+        for view in [picture_name, *self.zones[picture_name]]:
+            on_map, on_camera = self.pairs(map_name, view)
+            if len(on_map) < FEWEST_PAIRS:
+                continue
+            if side == "camera":
+                camera_point, found = point, move([point], fit(on_camera, on_map))[0]
+            else:  # the way back has its own fit: the saved one only goes from the camera to the map
+                camera_point = found = move([point], fit(on_map, on_camera))[0]
+            if self.view_at(picture_name, camera_point) == view:
+                return found.tolist()
+
+
+def make_server(screen):
+    """Serve the page on this computer only, on any free port."""
+    actions = {
+        "/open": screen.open_clicks,
+        "/clicks": screen.change_clicks,
+        "/save": screen.save,
+        "/follow": screen.follow,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/":
+                self.answer("text/html; charset=utf-8", Path(__file__).with_name("page.html").read_bytes)
+            elif self.path == "/state":
+                self.answer("application/json", lambda: json.dumps(screen.state()).encode())
+            elif self.path.startswith("/picture/"):
+                number = int(self.path.rpartition("/")[2])
+                self.answer("image/*", lambda: list(screen.pictures.values())[number].read_bytes())
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            given = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path in actions:
+                self.answer("application/json", lambda: json.dumps(actions[self.path](**given)).encode())
+            else:
+                self.send_error(404)
+
+        def answer(self, kind, make_body):
+            # Another web site open in the same browser must not see the pictures or change the files.
+            here = f"127.0.0.1:{self.server.server_port}"
+            if (
+                self.headers["Host"] != here
+                or self.headers.get("Origin", f"http://{here}") != f"http://{here}"
+            ):
+                self.send_error(403)
+                return
+            try:
+                status, body = 200, make_body()
+            except (OSError, ValueError) as problem:
+                status, kind, body = 500, "text/plain; charset=utf-8", str(problem).encode()
+            with suppress(ConnectionError):  # the tab was closed or reloaded while this was on its way
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+        def log_message(self, *_):
+            """Keep the terminal quiet."""
+
+    return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+
+
+def show(screen):
+    """Open the page and serve it until Ctrl+C."""
+    with make_server(screen) as server:
+        address = f"http://127.0.0.1:{server.server_port}/"
+        print(f"The floor map tool is open at {address}\nPress Ctrl+C here to stop it.", flush=True)
+        webbrowser.open(address)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped.")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="floor", description="Match a camera picture to a floor map.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("demo", help="try it on a drawn shop; saves to ./floor-demo")
+    own = commands.add_parser("open", help="the same screen for your own pictures")
+    own.add_argument("folder", help="the folder with the floor map and the camera pictures")
+    choice = parser.parse_args()
+    try:
+        if choice.command == "demo":
+            invented.write_shop(Path("floor-demo"))
+        show(Screen("floor-demo" if choice.command == "demo" else choice.folder))
+    except (OSError, ValueError) as problem:
+        parser.exit(1, f"{problem}\n")
