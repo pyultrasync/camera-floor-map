@@ -1,19 +1,31 @@
 """The page with a plan and six cameras, used the way a person does, in a headless Chrome."""
 
 import base64
+import csv
 import json
 import re
+import shutil
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
-from invented import FLOOR_HEIGHT, FLOOR_WIDTH, HEIGHT, WIDTH, write_matched_shop, write_shop
+from invented import (
+    FLOOR_HEIGHT,
+    FLOOR_WIDTH,
+    HEIGHT,
+    METRE,
+    WIDTH,
+    box_around,
+    person,
+    write_matched_shop,
+    write_shop,
+)
 from playwright.sync_api import expect, sync_playwright
 
 from camera_floor_map import screen
 from camera_floor_map.cameras import both_ways, seen_area
-from camera_floor_map.fit import fit_perspective, move, read_clicks
+from camera_floor_map.fit import fit_perspective, move, read_clicks, write_clicks
 
 EXAMPLE = Path(screen.__file__).with_name("example_cameras")
 PLAN, CAMERA = (836, 544), (960, 540)
@@ -353,6 +365,192 @@ def test_your_own_page_names_its_cameras_and_leaves_out_what_belongs_to_the_scen
     expect(own.locator(".notes p")).to_have_count(1)
     plan, *around = (own.locator(view).bounding_box()["x"] for view in ("#map", *map(camera, range(3))))
     assert [x < plan for x in around] == [True, True, False]
+
+
+def run(monkeypatch, *words):
+    """Run the command, and return the address of the page it opens."""
+    opened = []
+    monkeypatch.setattr("sys.argv", ["floor", *map(str, words)])
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    screen.main()
+    return opened[0]
+
+
+def drawn(page):
+    """Return the moment shown, the places of the dots on the plan, and how many boxes each camera shows."""
+    return page.evaluate("""[shownMoment, [...document.querySelectorAll(".person")].map(dot => dot.getAttribute("points")),
+        cameras.map(({view}) => view.querySelectorAll(".boxes .box").length)]""")
+
+
+@pytest.fixture
+def people(browser, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    loaded = []
+    page.on("request", lambda request: loaded.append(request.url.split(":")[0]))
+    page.goto(run(monkeypatch, "people", "demo"))
+    yield page
+    page.close()
+    assert set(loaded) <= {"file", "data", "blob"}  # nothing from the internet
+
+
+def test_the_people_of_the_scene_move_as_dots_with_boxes_in_the_videos(people, tmp_path):
+    with open(tmp_path / "people.csv", newline="") as file:
+        lines = list(csv.DictReader(file))
+    seen = []
+    for second in (1, 3, 5):
+        people.wait_for_function(f"+time.value > {second} && shownMoment >= {6 * second}")
+        now, dots, boxes = drawn(people)
+        here = [line for line in lines if round(float(line["seconds"]) * 6) == now]
+        assert len(dots) == len(here) > 15
+        assert dots[0].split()[0] == f"{float(here[0]['x_plan']):g},{float(here[0]['y_plan']):g}"
+        assert boxes == [sum(f"camera-{i}" in line["cameras"] for line in here) for i in range(1, 7)]
+        assert people.evaluate("cameras.every(({video}) => !video.paused)")
+        seen.append(dots)
+    assert seen[0] != seen[1] != seen[2]
+    expect(people.locator(".notes")).to_contain_text("takes the human-shaped robots of this scene for people")
+    expect(people.locator("footer")).to_contain_text("CC BY 4.0")
+
+
+def test_a_touch_stops_the_people_and_shows_the_spot_in_every_camera(people):
+    expect(people.locator("#map .point")).to_be_hidden()
+    people.wait_for_function("shownMoment > 3")
+    drag(people, "#map", PLAN, (300, 270), (200, 150))
+    before = drawn(people)
+    assert before[1] and np.allclose(marked(people, "#map", PLAN), (200, 150), atol=2)
+    expect(people.locator("#count")).to_have_text(re.compile("of 6 cameras "))
+    people.wait_for_timeout(500)
+    assert drawn(people) == before
+    people.locator("#time").fill("7")
+    expect(people.locator("#map .point")).to_be_hidden()
+    expect(people.locator(".blind")).to_have_count(0)
+    assert people.evaluate("[shownMoment, cameras[5].video.currentTime]") == [42, 7]
+    people.locator("#follow").click()
+    people.wait_for_function("shownMoment > 44")
+    people.wait_for_function("shownMoment < 10")  # and round again
+    people.locator("#map").press("Tab")
+    expect(people.locator("#count")).to_have_text(re.compile("of 6 cameras "))
+    people.evaluate("cameras[0].video.dispatchEvent(new Event('ended'))")
+    assert people.evaluate("cameras.every(({video}) => video.paused)")
+
+
+def write_two_walkers(folder):
+    with open(folder / "boxes.csv", "w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["camera", "seconds", "left", "top", "right", "bottom", "score"])
+        for step in range(12):
+            for name in ("door", "till"):
+                for x, y in ((3 + step / 5, 10), (12 - step / 5, 11.5)):
+                    writer.writerow([name, step / 6, *box_around(np.vstack(person(name, x, y, 1.75))), 1])
+
+
+def test_people_in_your_own_folder_move_over_the_still_pictures(browser, tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "shop"
+    write_matched_shop(folder)
+    write_two_walkers(folder)
+    clicks = folder / "plan_ceiling_matched_points.csv"
+    pairs = read_clicks(clicks)
+    write_clicks(clicks, "ceiling", {side: spots[::2][:24] for side, spots in pairs.items()})
+    (folder / "ceiling.mp4").write_bytes(b"not read")
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.goto(run(monkeypatch, "people", folder, "--scale", 1 / METRE))
+    printed = capsys.readouterr().out
+    assert printed.count("ceiling has a curved fit from ") == 1 and "0 of 24 dots" in printed
+    assert (folder / "people.csv").exists()
+    page.wait_for_function("shownMoment === 2")
+    first = drawn(page)
+    page.wait_for_function("shownMoment === 8")
+    assert len(first[1]) == 2 and first[2] == [0, 2, 2] and drawn(page)[1] != first[1]
+    assert page.evaluate("cameras.every(({video}) => !video.src)")  # the one there cannot be played
+    page.wait_for_function("shownMoment < 2")
+    expect(page.locator(".scene, .no-people")).to_have_count(0)
+    page.close()
+
+
+def test_the_videos_beside_your_own_page_follow_its_time(browser, tmp_path, monkeypatch):
+    folder = tmp_path / "cameras"
+    shutil.copytree(EXAMPLE, folder, ignore=shutil.ignore_patterns("walk.json"))
+    for path in folder.glob("*camera-4*"):
+        path.rename(path.with_name(path.name.replace("camera-4", "door #4")))
+    (folder / "camera-5").mkdir()  # a camera may have a folder of its own
+    for name in ("camera-5.jpg", "camera-5.mp4"):
+        (folder / name).rename(folder / "camera-5" / name)
+    boxes = folder / "boxes.csv"
+    boxes.write_text(boxes.read_text().replace("camera-4", "door #4"))
+    # The first video began two seconds before the others.
+    names = ["camera-1", "camera-2", "camera-3", "camera-5", "camera-6", "door #4"]
+    (folder / "starts.csv").write_text(
+        "\n".join(["camera,seconds", "camera-1,2", *(f"{name},0" for name in names[1:])])
+    )
+    address = run(monkeypatch, "people", folder, "--scale", 0.036)
+    (folder / "camera-2.mp4").unlink()
+    (folder / "camera-3.mp4").write_bytes(b"not a video")
+
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    problems, loaded = [], []
+    page.on("pageerror", problems.append)
+    page.on("request", lambda request: loaded.append(request.url.split(":")[0]))
+    page.goto(address)
+    page.wait_for_function("cameras.filter(({video}) => video.duration).length === 4")
+    page.wait_for_function("cameras.filter(({video}) => !video.src && !video.error).length === 2")
+    assert page.evaluate("cameras.map(({name}) => name)") == names
+    times = "cameras.map(({video}) => video.src ? video.currentTime : null)"
+    end = page.evaluate("cameras[0].video.duration")
+    for second, wanted in ((7, [7, None, None, 5, 5, 5]), (1, [1, None, None, 0, 0, 0])):
+        page.locator("#time").fill(str(second))
+        assert page.evaluate(times) == wanted and drawn(page)[0] == second * 6
+    page.locator("#time").fill("10.5")
+    assert all(drawn(page)[2][1:3])  # the still pictures have their boxes
+    assert page.evaluate(times) == [end, None, None, 8.5, 8.5, 8.5]
+
+    page.locator("#time").fill("1")
+    page.get_by_role("button", name="Play").click()
+    page.wait_for_function("cameras[0].video.currentTime > 1.2")
+    assert page.evaluate("time.value > 2 || cameras[5].video.paused")
+    page.wait_for_function("""time.value > 3.5 && cameras.every(({video, later}) =>
+        !video.src || !video.paused && Math.abs(time.value - later - video.currentTime) < 0.3)""")
+
+    # One video looks for its place, and everything waits for it.
+    page.evaluate("Object.defineProperty(cameras[4].video, 'seeking', {get: () => true, configurable: true})")
+    page.wait_for_function("cameras.every(({video}) => video.paused)")
+    before = drawn(page)
+    page.wait_for_timeout(400)
+    assert drawn(page) == before
+    page.evaluate("delete cameras[4].video.seeking")
+
+    # The first video ends two seconds before the others, and stays at its last picture until they go round again.
+    page.locator("#time").fill("8.5")
+    page.get_by_role("button", name="Play").click()
+    page.wait_for_function("time.value > 8.8")
+    page.evaluate("window.jumps = 0; cameras[0].video.addEventListener('seeking', () => jumps++)")
+    page.wait_for_function("time.value > 10.5")
+    assert page.evaluate("[jumps, cameras[0].video.currentTime]") == [0, end]
+    page.wait_for_function("""time.value > 0.5 && time.value < 2 && cameras[0].video.currentTime < 2 &&
+        cameras[5].video.paused && cameras[5].video.currentTime === 0""")
+    page.get_by_role("button", name="Pause").click()
+    assert page.evaluate("cameras.every(({video}) => video.paused)")
+    page.close()
+    assert not problems and set(loaded) <= {"file", "data"}
+
+
+def test_the_people_page_waits_for_play_with_reduced_motion_and_fits_a_phone(browser, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    page = browser.new_page(viewport={"width": 375, "height": 812}, reduced_motion="reduce")
+    page.goto(run(monkeypatch, "people", "demo"))
+    before = drawn(page)
+    page.wait_for_timeout(400)
+    assert before[1] and drawn(page) == before
+    assert page.evaluate("document.documentElement.scrollWidth") == 375
+    page.get_by_role("button", name="Play").click()
+    page.wait_for_function("shownMoment > 2")
+    page.close()
+
+
+def test_people_need_a_scale_and_boxes(shop, monkeypatch, capsys):
+    for words, problem in (((), "--scale is needed"), (("--scale", 0.02), "needs a video for each camera")):
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "people", shop, *words)
+        assert problem in capsys.readouterr().err
 
 
 def test_cameras_that_are_not_matched_are_named(tmp_path, monkeypatch, capsys):

@@ -18,3 +18,7 @@ walk.json
 plan_camera-N_matched_points.csv
   24 matched pairs per camera. They were not clicked by hand: they were computed from the scene's camera data, with
   random errors of about one pixel added on both sides.
+
+boxes.csv
+  What the detector D-FINE small found in the same nine seconds of the full videos, 6 times a second, in pixels of the
+  small videos. It takes the scene's human-shaped robots for people.

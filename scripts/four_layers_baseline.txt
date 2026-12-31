@@ -1,0 +1,147 @@
+The four layers today: what scripts/four_layers.py prints for one minute of three computer-made warehouse scenes, six cameras each,
+six pictures a second. "your boxes" are those of the free detector. Compare with it before and after any change to detection,
+tracking, mapping or joining.
+
+Scenes: the first minute of 014, 013 and 008 of PhysicalAI-SmartSpaces by NVIDIA, CC BY 4.0. How the folders are made:
+- Videos: the scene's own, 1920 x 1080. The free detector ran on every fifth picture of 30 a second.
+- truth.json and true_cameras.json: from the scene's own list of people and its camera numbers. Somebody is in full view when the
+  visible box reaches the head and the feet within 0.12 of the body's height and no edge of the picture cuts it. Anyone else has a
+  "body" when at least a fifth of it is in view. That body is computed, and ends 0.01 to 0.02 body heights below a real outline.
+- Clicks: 24 pairs a camera, in a picture of 960 x 540, spread as evenly as possible over the floor in view. They are the
+  camera's own numbers for each spot, plus a random error of 1 pixel (standard deviation) each way on the plan and in the picture.
+  014 has the pairs, plan and pictures of the demo. The plans and pictures of 013 and 008 are empty: only their size counts.
+
+
+== 014 busy warehouse, 20 people and 16 walking robots
+                                                    your boxes     exact boxes     true tracks
+
+detection
+  precision, robots left aside %                         94.17          100.00
+  full view: recall %                                    90.39          100.00
+  full view: feet off, body heights                      -0.01            0.00
+  full view: middle half, body heights          -0.02 to -0.00    0.00 to 0.00
+  full view: feet off, m on the floor                    -0.10           -0.06
+  full view: middle half, m on the floor        -0.14 to -0.01   -0.10 to 0.01
+  full view: overlap with the whole body                  0.88            1.00
+  partly hidden: recall %                                50.32          100.00
+  partly hidden: feet off, body heights                   0.00            0.00
+  partly hidden: middle half, body heights       -0.01 to 0.04    0.00 to 0.00
+  partly hidden: feet off, m on the floor                -0.13           -0.16
+  partly hidden: middle half, m on the floor     -0.21 to 0.04  -0.22 to -0.11
+  partly hidden: overlap with the whole body              0.73            1.00
+
+tracking, median camera (worst)
+  visible time with a track %                      72.4 (62.6)     97.8 (97.6)
+  breaks per person per minute                      8.4 (12.6)       4.5 (6.3)
+  followed without a break, s                       11.4 (8.3)     15.2 (14.0)
+  tracks holding two people %                       6.0 (16.0)       6.3 (9.2)
+  IDF1 %                                           48.3 (40.2)     60.8 (52.3)
+  IDF1 of faultless tracks %                       72.9 (67.7)     72.9 (67.7)
+
+mapping
+  exact feet: typical, m                                  0.03            0.03
+  exact feet: 19 in 20 within, m                          0.14            0.14
+  exact feet: more than 1 m off %                         0.00            0.00
+  boxes: typical, m                                       0.14            0.12
+  boxes: 19 in 20 within, m                               0.56            0.40
+  boxes: more than 1 m off %                              2.05            2.20
+
+joining
+  same person joined %                                   96.16           94.40          100.00
+  dots joining two people %                               1.84            1.87            0.00
+  people shown twice %                                    2.41            5.20            0.00
+  people found %                                         91.25           99.84          100.00
+  dots with nobody %                                      4.83            3.46            0.00
+  changes per person per minute                           4.74            1.59            0.00
+  trail time on somebody else %                           4.47            7.81            0.00
+  IDF1 %                                                 61.67           80.26           98.81
+
+
+== 013 quiet warehouse, 10 people among shelves
+                                                    your boxes     exact boxes     true tracks
+
+detection
+  precision, robots left aside %                         83.09          100.00
+  full view: recall %                                    77.82          100.00
+  full view: feet off, body heights                       0.00            0.00
+  full view: middle half, body heights           -0.01 to 0.02    0.00 to 0.00
+  full view: feet off, m on the floor                    -0.04           -0.05
+  full view: middle half, m on the floor         -0.10 to 0.19   -0.09 to 0.05
+  full view: overlap with the whole body                  0.84            1.00
+  partly hidden: recall %                                59.77          100.00
+  partly hidden: feet off, body heights                   0.17            0.00
+  partly hidden: middle half, body heights        0.01 to 0.30    0.00 to 0.00
+  partly hidden: feet off, m on the floor                 0.70           -0.11
+  partly hidden: middle half, m on the floor     -0.09 to 1.49  -0.14 to -0.07
+  partly hidden: overlap with the whole body              0.64            1.00
+
+tracking, median camera (worst)
+  visible time with a track %                      70.6 (56.0)     99.4 (98.8)
+  breaks per person per minute                       5.8 (9.6)       1.0 (3.0)
+  followed without a break, s                      24.8 (12.5)     38.5 (14.7)
+  tracks holding two people %                       1.9 (13.6)      3.8 (20.0)
+  IDF1 %                                           47.7 (31.5)     75.4 (66.1)
+  IDF1 of faultless tracks %                       83.9 (68.8)     83.9 (68.8)
+
+mapping
+  exact feet: typical, m                                  0.02            0.02
+  exact feet: 19 in 20 within, m                          0.06            0.06
+  exact feet: more than 1 m off %                         0.00            0.00
+  boxes: typical, m                                       0.14            0.11
+  boxes: 19 in 20 within, m                               1.93            0.69
+  boxes: more than 1 m off %                             13.31            3.34
+
+joining
+  same person joined %                                   63.03           97.18          100.00
+  dots joining two people %                               1.64            0.26            0.00
+  people shown twice %                                   22.47            3.44            0.00
+  people found %                                         93.86           99.94          100.00
+  dots with nobody %                                     28.54            2.36            0.00
+  changes per person per minute                           5.00            0.21            0.00
+  trail time on somebody else %                           1.90            9.47            0.00
+  IDF1 %                                                 53.68           86.49           95.53
+
+
+== 008 crowded warehouse, 88 people
+                                                    your boxes     exact boxes     true tracks
+
+detection
+  precision, robots left aside %                         98.29          100.00
+  full view: recall %                                    39.51          100.00
+  full view: feet off, body heights                      -0.01            0.00
+  full view: middle half, body heights          -0.01 to -0.00    0.00 to 0.00
+  full view: feet off, m on the floor                    -0.11           -0.00
+  full view: middle half, m on the floor        -0.17 to -0.05   -0.06 to 0.08
+  full view: overlap with the whole body                  0.86            1.00
+  partly hidden: recall %                                14.17          100.00
+  partly hidden: feet off, body heights                   0.27            0.00
+  partly hidden: middle half, body heights        0.02 to 0.39    0.00 to 0.00
+  partly hidden: feet off, m on the floor                 2.30           -0.20
+  partly hidden: middle half, m on the floor     -0.11 to 4.10  -0.26 to -0.16
+  partly hidden: overlap with the whole body              0.63            1.00
+
+tracking, median camera (worst)
+  visible time with a track %                      40.3 (21.8)     92.6 (90.7)
+  breaks per person per minute                     17.5 (19.0)     12.9 (21.1)
+  followed without a break, s                        7.2 (5.5)      10.6 (5.7)
+  tracks holding two people %                       7.8 (10.4)     14.4 (19.1)
+  IDF1 %                                           28.3 (17.1)     47.3 (41.7)
+  IDF1 of faultless tracks %                       83.1 (71.0)     83.1 (71.0)
+
+mapping
+  exact feet: typical, m                                  0.04            0.04
+  exact feet: 19 in 20 within, m                          0.19            0.19
+  exact feet: more than 1 m off %                         0.00            0.00
+  boxes: typical, m                                       0.16            0.11
+  boxes: 19 in 20 within, m                               1.36            0.47
+  boxes: more than 1 m off %                              6.34            1.70
+
+joining
+  same person joined %                                   86.74           95.55          100.00
+  dots joining two people %                              11.34            6.51            0.17
+  people shown twice %                                    4.67            2.98            0.00
+  people found %                                         61.03           97.85          100.00
+  dots with nobody %                                      5.32            1.44            0.00
+  changes per person per minute                          15.02            4.96            0.13
+  trail time on somebody else %                          12.54           17.17            0.84
+  IDF1 %                                                 36.63           63.27           96.76

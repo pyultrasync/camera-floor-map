@@ -40,9 +40,15 @@
   .camera .point::after { inset: 5px; }
   .walking .camera .point { width: 12px; height: 12px; margin: -6px; border-width: 1px; background: var(--colour); }
   .walking .camera .point::after { display: none; }
+  .watching .point { display: none; }
   .box { position: absolute; margin: -5px; border: 3px solid var(--colour); border-radius: 3px; box-shadow: 0 0 0 1px #111,
     inset 0 0 0 1px #111; pointer-events: none; }
-  .blind .point, .blind .box { display: none; }
+  .blind .point, .blind > .box { display: none; }
+  .boxes .box { margin: 0; border-width: 2px; }
+  .boxes ~ .point, .number { z-index: 1; }
+  svg .tail { stroke: var(--accent); stroke-width: 3; stroke-opacity: .75; filter: none; }
+  svg .person { stroke: var(--accent); stroke-width: 11; }
+  svg .rim { stroke: #fff; stroke-width: 15; }
   svg polygon { fill: none; stroke: var(--colour); stroke-width: 1; stroke-opacity: .25;
     vector-effect: non-scaling-stroke; }
   svg polygon.sees { fill: var(--colour); fill-opacity: .08; stroke-width: 2.5; stroke-opacity: 1; }
@@ -50,6 +56,7 @@
     vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px #000); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; }
   #count { font-weight: 700; font-size: 18px; margin-right: auto; }
+  #time { flex: 1 1 120px; min-width: 0; accent-color: var(--accent); }
   button { font: inherit; font-weight: 600; padding: 9px 16px; border: 0; border-radius: 6px; cursor: pointer;
     background: var(--accent); color: #fff; }
   .notes { color: var(--soft); font-size: 14px; margin-top: 14px; }
@@ -64,22 +71,33 @@
     .camera, .camera.left { grid-column: auto; }
     .row { flex-wrap: nowrap; gap: 8px; }
     #count { font-size: 14px; }
+    .boxes .box { border-width: 1px; }
+    svg .person { stroke-width: 7; }
+    svg .rim { stroke-width: 10; }
     button { font-size: 14px; padding: 9px 12px; white-space: nowrap; }
   }
 </style>
 <h1>One floor, six cameras</h1>
-<p class="lead">Drag the point, on the floor plan or in any picture. Every camera that sees the spot follows.</p>
+<p class="lead no-people">Drag the point, on the floor plan or in any picture. Every camera that sees the spot follows.</p>
+<p class="lead people">Every dot is a person the detector found. Touch the plan or a picture to see one spot in all of them.</p>
 <main>
   <div class="middle">
     <div class="view" id="map" tabindex="0" role="application" aria-label="Floor plan. The arrow keys move the point.">
       <img alt=""><svg></svg><div class="point"></div>
     </div>
-    <div class="row"><p id="count" role="status"></p><button id="follow" class="scene">Follow a person</button></div>
+    <div class="row"><p id="count" role="status"></p><input
+      id="time" class="people" type="range" min="0" step="any" value="0" aria-label="Time"><button
+      id="follow">Follow a person</button></div>
   </div>
 </main>
 <div class="notes">
   <p>Each coloured outline is the floor one camera sees. Shelves are ignored: a spot behind one is still marked.</p>
-  <p class="scene">The walk and the boxes come with the scene. The page does not detect, track or recognise anyone.</p>
+  <p class="people">A tail is where a dot was in the last three seconds. It can break, and it can pass to somebody else when
+    people come close to each other.</p>
+  <p class="people">A place without a dot can still have somebody in it. A person can have no box because the detector missed
+    them, their feet are hidden, or they sit or crouch. Small children can be missing as well.</p>
+  <p class="people scene">The detector takes the human-shaped robots of this scene for people, so they have dots too.</p>
+  <p class="scene no-people">The walk and the boxes come with the scene. The page does not detect, track or recognise anyone.</p>
 </div>
 <footer class="scene">Rendered scene, people and floor plan:
   <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces">PhysicalAI-SmartSpaces</a> by NVIDIA,
@@ -90,11 +108,13 @@
 const COLOURS = ["#ffd21f", "#45c1ff", "#ff86d3", "#5be387", "#ff6a55", "#bda2ff"];
 const ONCE_ROUND = 25;  // seconds
 const TRAIL = 30;  // steps of the walk
-const {map, cameras, walk} = JSON.parse(document.getElementById("data").textContent);
+const TAIL = 3;  // seconds
+const OUT_OF_STEP = 0.2;  // seconds
+const {map, cameras, walk, people, scene} = JSON.parse(document.getElementById("data").textContent);
 const count = document.getElementById("count"), follow = document.getElementById("follow");
-const plan = document.getElementById("map");
+const plan = document.getElementById("map"), time = document.getElementById("time");
 const [mapWidth, mapHeight] = map.size;
-let point, moving = null;  // the point is in map pixels; moving is null, "round" or "walk"
+let point, shownMoment, moving = null;  // the point is in map pixels; moving is null, "round", "walk" or "people"
 
 // A straight fit has 3 rows of numbers. A curved one has 15, one for each x ** i * y ** j up to the fourth degree.
 function through(numbers, [x, y]) {
@@ -194,14 +214,19 @@ cameras.forEach((camera, i) => {
   view.setAttribute("role", "application");
   view.setAttribute("aria-label", `${camera.name}. The arrow keys move the point.`);
   view.style.setProperty("--colour", colour);
-  view.innerHTML = `<video muted playsinline></video><span class="number"></span><div class="box" hidden></div><div class="point"></div>`;
-  view.querySelector(".number").textContent = walk ? i + 1 : camera.name;
+  view.innerHTML = `<video muted playsinline></video><span class="number"></span><div class="box" hidden></div><div class="boxes"></div><div class="point"></div>`;
+  view.querySelector(".number").textContent = scene ? i + 1 : camera.name;
   const film = camera.video;
   camera.video = view.querySelector("video");
   camera.video.poster = camera.picture;
   camera.video.style.background = `url(${camera.picture}) 0 0 / 100% 100%`;  // Safari is a moment late with the poster
   camera.video.style.aspectRatio = `${camera.size[0]} / ${camera.size[1]}`;
-  if (film) {
+  camera.video.addEventListener("error", () => {  // missing, or of a kind this browser cannot play
+    camera.video.removeAttribute("src");
+    camera.video.load();  // shows the still picture
+  });
+  if (film && !scene) camera.video.src = film;
+  else if (film) {
     const bytes = Uint8Array.from(atob(film.split(",")[1]), letter => letter.charCodeAt());
     camera.video.src = URL.createObjectURL(new Blob([bytes], {type: "video/mp4"}));
   }
@@ -214,7 +239,8 @@ cameras.forEach((camera, i) => {
 });
 
 const trail = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-lines.append(trail);
+const dots = document.createElementNS("http://www.w3.org/2000/svg", "g");
+lines.append(trail, dots);
 
 function stop() {
   if (moving === "walk") for (const {video} of cameras) video.load();  // shows the still picture again
@@ -238,19 +264,71 @@ function playAll() {
     video.play().catch(() => {});  // stopped before it began
   }
 }
-cameras[0].video.addEventListener("ended", playAll);
+cameras[0].video.addEventListener("ended", () => moving === "walk" && playAll());
+
+const inset = (edges, [width, height]) => [edges[1] / height, 1 - edges[2] / width, 1 - edges[3] / height,
+  edges[0] / width].map(part => 100 * part + "%").join(" ");
 
 function followWalk() {
   const step = video => Math.min(Math.floor(video.currentTime * walk.frames_per_second), walk.places.length - 1);
   cameras.forEach((camera, i) => {
     const box = camera.view.querySelector(".box"), edges = walk.boxes[i][step(camera.video)];
     box.hidden = !edges;
-    if (edges) box.style.inset = [edges[1] / camera.size[1], 1 - edges[2] / camera.size[0],
-      1 - edges[3] / camera.size[1], edges[0] / camera.size[0]].map(part => 100 * part + "%").join(" ");
+    if (edges) box.style.inset = inset(edges, camera.size);
   });
   const now = step(cameras[0].video);
   trail.setAttribute("points", walk.places.slice(Math.max(0, now - TRAIL), now + 1).join(" "));
   show(walk.places[now]);
+}
+
+// A moment is a list of people. Each has a place, the number of its trail, and a box for each camera that sees it.
+function showPeople(seconds) {
+  time.value = seconds;
+  const now = Math.min(Math.floor(seconds * people.rate), people.moments.length - 1);
+  if (now === shownMoment) return;
+  shownMoment = now;
+  const here = people.moments[now], before = people.moments.slice(Math.max(0, now - TAIL * people.rate), now + 1);
+  const tails = here.map(({trail}) => before.flatMap(dots => dots.filter(dot => dot.trail === trail)).map(dot => dot.place));
+  dots.innerHTML = tails.map(tail => `<polyline class="tail" points="${tail.join(" ")}"/>`).join("") +
+    ["rim", "person"].flatMap(kind => here.map(({place}) =>
+      `<polyline class="${kind}" points="${place} ${place}"/>`)).join("");
+  cameras.forEach((camera, i) => camera.view.querySelector(".boxes").innerHTML = here.filter(({boxes}) => boxes[i])
+    .map(({boxes}) => `<div class="box" style="inset: ${inset(boxes[i], camera.size)}"></div>`).join(""));
+  count.textContent = here.length === 1 ? "1 dot" : `${here.length} dots`;
+}
+
+// Brings each video to this moment. One that begins later waits at its first picture, one that is over at its last.
+// While one of them is still looking for its place the others wait for it, and the answer is false.
+function bringVideos(seconds, playing) {
+  const films = cameras.filter(({video}) => video.hasAttribute("src"));
+  const ready = films.every(({video}) => !video.seeking);
+  for (const {video, later} of films) {
+    const at = Math.min(Math.max(0, seconds - later), video.duration || Infinity);
+    if (Math.abs(video.currentTime - at) > (playing ? OUT_OF_STEP : 0)) video.currentTime = at;
+    if (playing && ready && at > 0 && at < video.duration && !video.ended) video.play().catch(() => {});
+    else video.pause();
+  }
+  return ready;
+}
+
+function watch() {
+  document.body.classList.add("watching");
+  for (const {view, outline} of cameras) view.classList.remove("blind"), outline.classList.remove("sees");
+  shownMoment = null;
+  showPeople(+time.value);
+}
+
+function pause() {
+  moving = null;
+  for (const {video} of cameras) video.pause();
+  follow.textContent = "Play";
+  count.setAttribute("aria-live", "polite");
+}
+
+function play() {
+  watch();
+  follow.textContent = "Pause";
+  start("people");
 }
 
 function start(kind) {
@@ -260,12 +338,17 @@ function start(kind) {
   requestAnimationFrame(function step(now) {
     if (moving !== kind) return;
     if (kind === "round") goRound((now - (began ??= now)) / 1000);
+    else if (kind === "people") {
+      if (bringVideos(+time.value, true)) showPeople((+time.value + (now - (began ?? now)) / 1000) % time.max);
+      began = now;
+    }
     else followWalk();
     requestAnimationFrame(step);
   });
 }
 
 follow.addEventListener("click", () => {
+  if (people) return moving ? pause() : play();
   if (moving === "walk") return stop();
   stop();
   playAll();
@@ -274,7 +357,18 @@ follow.addEventListener("click", () => {
   start("walk");
 });
 for (const kind of ["pointerdown", "keydown"])
-  addEventListener(kind, event => event.target.closest(".view") && stop(), true);
+  addEventListener(kind, event => {
+    if (!event.target.closest(".view")) return;
+    if (!people) return stop();
+    pause();
+    document.body.classList.remove("watching");
+    show(point);
+  }, true);
+time.addEventListener("input", () => {
+  pause();
+  bringVideos(+time.value, false);
+  watch();
+});
 
 // Without a walk, the page opens round the spot that most cameras see, the nearest to the middle of the plan.
 function busiest() {
@@ -287,11 +381,17 @@ function busiest() {
   spots.sort((a, b) => b.seeing - a.seeing || a.far - b.far);
   return {centre: spots[0].spot, radius: Math.min(mapWidth, mapHeight) / 25};
 }
-if (!walk) {
-  document.title = document.querySelector("h1").textContent = "One floor, all its cameras";
-  for (const part of document.querySelectorAll(".scene")) part.remove();
-}
+if (people || !scene)
+  document.title = document.querySelector("h1").textContent = people ? "People on the plan" : "One floor, all its cameras";
+for (const part of document.querySelectorAll(people ? ".no-people" : ".people")) part.remove();
+if (!scene) for (const part of document.querySelectorAll(".scene")) part.remove();
+if (!people && !walk) follow.remove();
 const opening = walk ? walk.opening : busiest();
 goRound(0);
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) start("round");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (people) {
+  time.max = people.moments.length / people.rate;
+  if (still) pause(), watch();
+  else play();
+} else if (!still) start("round");
 </script>

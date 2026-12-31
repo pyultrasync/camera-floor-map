@@ -11,6 +11,8 @@ FEWEST_PAIRS = 8  # four settle the perspective fit; eight keep one inexact clic
 FEWEST_CURVED = 15  # the curved fit has 15 numbers per axis
 # How wide a set of spots must be for its length. Clicks along one line measure 0.01, two rows of tiles 0.08.
 THINNEST = 0.05
+FOCAL_LENGTHS = (0.4, 2.5)  # shortest and longest, in widths of the picture: a view 100 to 23 degrees wide
+MISSHAPEN = 0.1  # how uneven a fit may show a square of the floor and still be taken for that of a camera
 # Every x**i * y**j up to the fourth degree. The curved fit holds its numbers in this order.
 POWERS = [(i, degree - i) for degree in (4, 3, 2, 1, 0) for i in range(degree, -1, -1)]
 
@@ -80,6 +82,33 @@ def meeting_point(edges):
             "These edges do not settle one point: click vertical edges on different sides of the picture"
         )
     return np.linalg.solve(settled, across.T @ (across * start).sum(axis=1))
+
+
+def fit_meeting_point(to_camera, size):
+    """Return the camera pixel where vertical lines meet, read from a perspective fit that goes from the map to the camera.
+
+    The fit must be close to what a camera with square pixels and its lens in the middle of the picture gives: a square on
+    the floor then has equal sides at right angles, for one focal length. Returns None when it is not, as with rough or
+    badly spread clicks, and for a camera that looks level or up, whose vertical lines meet behind it.
+    """
+    middle = np.divide(size, 2)
+    to_camera = np.array(to_camera, float)
+    to_camera[:2] -= middle[:, None] * to_camera[2]
+    one, other = to_camera[:, :2].T  # the two sides of a square on the floor, in the camera
+    sides = np.array([one[:2] @ one[:2] - other[:2] @ other[:2], 2 * one[:2] @ other[:2]])
+    depths = np.array([one[2] ** 2 - other[2] ** 2, 2 * one[2] * other[2]])
+    # Straight down every focal length fits, and the clicks would settle on a wild one: hence the limits.
+    focal_squared = np.clip(
+        -(sides @ depths) / (depths @ depths), *np.multiply(FOCAL_LENGTHS, max(size)) ** 2
+    )
+    lengths = one[:2] @ one[:2] + other[:2] @ other[:2] + focal_squared * (one[2] ** 2 + other[2] ** 2)
+    x, y, down = np.cross(one, other)
+    if (
+        np.linalg.norm(sides + focal_squared * depths) > MISSHAPEN * lengths
+        or down * np.linalg.det(to_camera) <= 0
+    ):
+        return None
+    return np.array([x, y]) * focal_squared / down + middle
 
 
 def footprints(boxes, anchor, fitted, vanishing_point=None):

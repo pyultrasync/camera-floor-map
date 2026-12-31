@@ -1,0 +1,237 @@
+# People on the plan
+
+`floor people <folder> --scale <metres per plan pixel>` finds the people in recorded videos of several cameras, and shows them
+as dots on the floor plan. `floor people demo` shows a scene that comes with the tool, with its people already found.
+
+    uv run --extra detector -p 3.12 floor people shop --scale 0.02
+
+## What it needs
+
+- The folder you matched with `floor open <folder>`, with the floor plan called `plan`.
+- `--scale`: measure one known length on the plan. A 10 m wall that is 500 pixels long gives 0.02.
+- One recorded video per camera next to its picture, with the same name: `door.jpg` and `door.mp4`.
+- `starts.csv`, if the videos did not start together: the time in each video of one moment that all of them show, such as a
+  door that opens. A quarter of a second matters.
+
+      camera,seconds
+      door,3.2
+      till,0.0
+
+`--rate` is the number of moments per second, 6 if you leave it out. Half the rate takes half the
+time, and did [about as well](#four-longer-minutes-and-fewer-pictures-a-second) in one room. Give no more than the
+pictures per second of your slowest video: otherwise the dots blink.
+
+## Finding the people
+
+The `detector` extra works with Python 3.10 to 3.13. It adds [onnxruntime](https://onnxruntime.ai) (MIT licence) and uses D-FINE
+small, a ready-made detector. The model is
+[ustc-community/dfine_s_coco](https://huggingface.co/ustc-community/dfine_s_coco), licensed Apache-2.0, in the
+[converted form](https://huggingface.co/onnx-community/dfine_s_coco-ONNX) by onnx-community.
+
+- The first run downloads it, 42 MB, to `~/.cache/camera-floor-map`. A file that is not the tested one is refused. This is the
+  only time the tool uses the internet. The videos stay on your computer.
+- To use it without internet, download `onnx/model.onnx` from the converted form elsewhere and give it with
+  `--weights <file>`. That file is not checked.
+- The command first times itself on one picture, and says how long the videos will take.
+- The boxes are saved as `boxes.csv` in the folder and used again the next time. Delete the file to look again, for example at
+  a higher rate.
+
+## Boxes of your own detector
+
+Without the extra, put `boxes.csv` in the folder yourself: one line per box, in pixels of the camera's video.
+
+    camera,seconds,left,top,right,bottom,score
+    door,0.0,412,180,468,340,0.91
+
+The videos are then read only for their size and for people's colours. Without a video, the boxes are in pixels of the
+picture. If your detector looked at fewer than 6 pictures a second, give that number as `--rate`.
+
+A camera matched on a picture corrected by the lens tool needs this file too, with the boxes in pixels of that picture and no video
+beside it.
+
+## What it writes
+
+- `people.html`: the plan with the dots, and your cameras with the boxes. It plays the videos next to it, so keep it in the
+  folder. It shows the still picture for a video that is missing or that the browser cannot play. It works offline. Share it
+  only with people who may see the pictures.
+- `people.csv`: a line per dot per moment, with its place in plan pixels and metres, the number of its trail and the cameras
+  that see it.
+
+## How it works
+
+In each camera, the boxes of one person form a track. A track expects its next box where its speed takes it. It goes on with
+a box that overlaps that place and has much the same colours on the upper and the lower body. The colours are read from the
+video each time, which adds about 3 seconds per camera for each minute of video, and are never saved. Without a video, speed
+and overlap decide alone.
+
+The feet are moved to the plan. People lean in the picture, so their feet are not always in the middle of the box's bottom edge:
+the camera's fit tells which way they lean. A box ends at the nearest toe, so the place then moves 0.12 m away from the camera, to
+the middle of the person. Two tracks of different cameras become one dot when they are less than 0.75 m apart
+for most of the second before and the second after. They stay one dot until they are 1.5 m apart. A dot carries on the trail
+that its tracks had, or else the trail of the closest earlier dot that a person can have walked from.
+
+## How well it works
+
+Four steps make a trail: a detector finds people in each picture, the tool follows them in each camera, puts them on the plan,
+and joins what several cameras see. Each step is measured on its own here, so that you can see which one a fault comes from.
+
+The scenes are computer-made warehouses with six cameras each, where the true place of everybody is known. **Real cameras are
+untested.** Each cell gives three rooms, for one minute at 6 pictures a second: **busy** (20 people and 16 walking robots) /
+**quiet** (10 people among shelves) / **crowded** (88 people). The columns are three detectors:
+
+- **Free**: the detector that comes with the tool, as it is.
+- **Better (estimate)**: what a detector trained for your cameras could give. No such detector was run. It is a
+  simulation: half of the free detector's faults on people, and half of its boxes on nobody, chosen at random and put right. Each
+  figure is the middle one of five draws. The draws of the quiet room vary widely: 8 to 20 in 100 dots stand where nobody is.
+- **Perfect**: exact boxes around everybody, also around the hidden part of the body. What is still wrong here is not the
+  detector's.
+
+### 1. The detector, one picture at a time
+
+**In full view** means that head and feet both show. **Partly hidden** is anyone else with at least a fifth of the body in view.
+People with less than a fifth in view are not counted.
+
+| | Free | Better (estimate) | Perfect |
+|---|---|---|---|
+| People in full view who have a box, in 100 | 90 / 78 / 40 | 95 / 89 / 70 | 100 |
+| Partly hidden people who have a box, in 100 | 50 / 60 / 14 | 75 / 83 / 59 | 100 |
+| Boxes that are on a person, in 100, robots left aside | 94 / 83 / 98 | 97 / 92 / 99 | 100 |
+| Overlap of the box with the whole body, full view, in 100 | 88 / 84 / 86 | 90 / 89 / 94 | 100 |
+| the same, partly hidden | 73 / 64 / 63 | 85 / 84 / 95 | 100 |
+
+The bottom of the box tells where somebody stands. This is how far from the true feet it puts people on the floor, by the
+true numbers of the camera. Minus is too near the camera, plus is too far away. The usual error is the middle one, and the
+spread holds the middle half of all errors.
+
+| Metres on the floor | Free | Better (estimate) | Perfect |
+|---|---|---|---|
+| Full view, usual error | -0.10 / -0.04 / -0.11 | -0.09 / -0.04 / -0.05 | -0.06 / -0.05 / 0.00 |
+| spread, busy room | -0.14 to -0.01 | -0.14 to -0.01 | -0.10 to 0.01 |
+| spread, quiet room | -0.10 to 0.19 | -0.10 to 0.09 | -0.09 to 0.05 |
+| spread, crowded room | -0.17 to -0.05 | -0.12 to 0.05 | -0.06 to 0.08 |
+| Partly hidden, usual error | -0.13 / **0.70** / **2.30** | -0.14 / -0.08 / -0.19 | -0.16 / -0.11 / -0.20 |
+| spread, busy room | -0.21 to 0.04 | -0.21 to -0.07 | -0.22 to -0.11 |
+| spread, quiet room | -0.09 to 1.49 | -0.13 to 0.84 | -0.14 to -0.07 |
+| spread, crowded room | -0.11 to 4.10 | -0.25 to -0.14 | -0.26 to -0.16 |
+
+In full view the box usually ends within 0.01 of the body's height of the feet. When goods or other people hide the legs, the box
+ends where the view ends, and the person seems to stand further away: usually by 0.17 of the body's height in the quiet room and
+0.27 in the crowded one. In the busy room the usual box of a partly hidden person still ends at the feet.
+
+The detector also takes all 16 walking robots for people. To compare your own detector, count a box as on a person when they
+share 0.3 of their joint area.
+
+### 2. Following people in one camera
+
+The middle one of the six cameras, and the worst one in the second row of each pair. A **break** is a person who goes on under
+another number, while in view all the time or after at most half a second out of view. Per minute counts only the time with a
+track. A track **holds two people** when it is on each of them for a second or more.
+
+| | Free | Better (estimate) | Perfect |
+|---|---|---|---|
+| Time in view during which a person is followed, in 100 | 72 / 71 / 40 | 86 / 86 / 67 | 98 / 99 / 93 |
+| worst camera | 63 / 56 / 22 | 80 / 73 / 56 | 98 / 99 / 91 |
+| Breaks per person per minute | 8.4 / 5.8 / 17.5 | 7.4 / 3.3 / 12.0 | 4.5 / 1.0 / 12.9 |
+| worst camera | 12.6 / 9.6 / 19.0 | 9.8 / 8.5 / 21.4 | 6.3 / 3.0 / 21.1 |
+| Half of the time is followed for at least, seconds | 11 / 25 / 7 | 14 / 28 / 11 | 15 / 39 / 11 |
+| Tracks that hold two people, in 100 | 6 / 2 / 8 | 4 / 2 / 10 | 6 / 4 / 14 |
+| IDF1, the usual score for following | 48 / 48 / 28 | 55 / 67 / 42 | 61 / 75 / 47 |
+
+Tracks without any fault would score 73 / 84 / 83, as a person who leaves the view and comes back gets a new track. In the crowd
+even perfect boxes leave many breaks: people hide each other, their boxes overlap, and the following mixes them up. There the
+tracking itself is the limit.
+
+### 3. Putting them on the plan
+
+| | Free | Better (estimate) | Perfect |
+|---|---|---|---|
+| Distance from the true place, typical | 0.14 / 0.14 / 0.16 m | 0.14 / 0.12 / 0.14 m | 0.12 / 0.11 / 0.11 m |
+| 19 in 20 are within | 0.6 / 1.9 / 1.4 m | 0.5 / 1.2 / 0.6 m | 0.4 / 0.7 / 0.5 m |
+| More than 1 m off, in 100 | 2 / 13 / 6 | 2 / 7 / 3 | 2 / 3 / 2 |
+
+The matching of the cameras adds little to this. With 24 pairs, each clicked a pixel off, the exact point under a person lands
+typically 0.02 to 0.04 m from its true place, and 19 in 20 within 0.2 m. The rest comes from the boxes.
+
+You can check your own matching without knowing true places. In 486 trial matchings of these cameras, with 8 to 24 pairs clicked
+1 to 15 pixels off, both checks followed the true error well:
+
+- **The error of a pair left out**, which the page shows after every click. The true typical error was mostly half of it, and in 19
+  of 20 cases about the same or less. Single spots can be four times as far off.
+- **How far apart two cameras put the same person.** In the area that both see, the worse of the two was in 19 of 20 cases at most 1.6
+  times as far from the true place. It says nothing about the rest of the floor.
+
+Neither check shows a box that ends above the feet. In the quiet room one camera put people typically 0.6 m off, though its
+matching was right to 0.03 m.
+
+### 4. Joining the cameras, and the finished trails
+
+The last column gives the joining faultless tracks at true places, so it shows the faults of the joining alone. Somebody has a
+dot when it stands within 1 m and shows a box of that person; a dot that mixes two people counts for both. Dots of robots are
+left out of the dots with nobody. A change of trail is a break on the plan, and per minute counts only the time with a dot. A
+trail belongs to the person it shows longest; time on anybody else is a mix-up.
+
+| | Free | Better (estimate) | Perfect | Joining alone |
+|---|---|---|---|---|
+| People in full view of a camera who have a dot, in 100 | 91 / 94 / 61 | 98 / 97 / 87 | 100 / 100 / 98 | 100 |
+| Dots with nobody within 1 m, in 100 | 5 / 29 / 5 | 5 / 15 / 3 | 3 / 2 / 1 | 0 |
+| Same person in two cameras, joined, in 100 | 96 / 63 / 87 | 94 / 91 / 93 | 94 / 97 / 96 | 100 |
+| Joined dots that mix two people, in 100 | 2 / 2 / 11 | 2 / 1 / 9 | 2 / 0 / 7 | 0 |
+| People shown twice, in 100 | 2 / 22 / 5 | 5 / 10 / 4 | 5 / 3 / 3 | 0 |
+| Changes of trail per person per minute | 4.7 / 5.0 / 15.0 | 2.5 / 2.3 / 7.2 | 1.6 / 0.2 / 5.0 | 0 / 0 / 0.1 |
+| Trail time spent on somebody else, in 100 | 4.5 / 1.9 / 12.5 | 6.2 / 1.8 / 11.7 | 7.8 / 9.5 / 17.2 | 0 / 0 / 0.8 |
+| IDF1 on the plan | 62 / 54 / 37 | 68 / 75 / 55 | 80 / 86 / 63 | 99 / 96 / 97 |
+
+In the quiet room 29 of 100 dots stand where nobody is. About half of them are boxes that fit nobody. The other half are people put
+too far away.
+
+A better detector finds more people and breaks fewer trails, but it does not cure the mix-ups. With perfect boxes a mix-up even
+lives longer, as the trails do.
+
+The joining does not recognise anybody. Somebody whom no camera shows for more than half a second gets a new trail.
+
+### Four longer minutes, and fewer pictures a second
+
+The next four minutes of the busy room, with the free detector. No setting was chosen on them. The two lower rates use every
+second and every third of the same pictures.
+
+| Moments per second | 6 | 3 | 2 |
+|---|---|---|---|
+| People in full view of a camera who have a dot, in 100 | 89 | 89 | 90 |
+| Dots with nobody within 1 m, in 100 | 7 | 7 | 7 |
+| Distance of the boxes from the true place, typical, and 19 in 20 within | 0.14, 0.8 m | 0.14, 0.8 m | 0.14, 0.8 m |
+| Breaks per person per minute in the middle camera | 9.2 | 11.0 | 12.1 |
+| Changes of trail per person per minute on the plan | 6.7 | 7.2 | 6.4 |
+| Trail time spent on somebody else, in 100 | 7.7 | 7.3 | 7.8 |
+| IDF1 on the plan | 30 | 24 | 28 |
+
+On the plan, 3 or 2 moments a second do about as well as 6 here, for a half or a third of the detector's work. In a single
+camera the tracks break about 19% more often at 3, and 30% more often at 2. The other two rooms were not tried at a lower
+rate. IDF1 is lower than in the tables above because it asks for one number per person over four minutes instead of one.
+
+To use a better detector, put its boxes in `boxes.csv` as [described above](#boxes-of-your-own-detector).
+
+Scenes: [PhysicalAI-SmartSpaces](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces) by NVIDIA,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the true boxes of partly hidden people are computed, and end 0.01 to 0.02 of
+the body's height below the real outline.
+
+## Limits
+
+- **A place without a dot can have somebody in it.** A box is left out when it is too short for a standing person at that spot, or
+  much shorter than the same person's boxes half a second before and after, because the feet are then likely hidden. That can
+  leave out people who sit or crouch, and small children. The command prints how many boxes it left out for each camera.
+  One box that is much too tall can also hide its person for about a second.
+  With boxes on fewer than 20 different spots only the second rule works, and with a curved fit neither does, so there a
+  person with hidden feet has a dot too far away.
+- **It is not recognition.** A trail can break, and it can pass to somebody else when people come close to each other.
+  Somebody who leaves every camera's view and comes back has a new trail. Do not count visitors with it, or say how long one
+  person stayed. People close to each other
+  can swap their trails when they dress alike, or when there is no video.
+- **The cameras must agree.** With a video out of step, one person becomes two dots. The command prints how many
+  dots have another dot 0.75 to 2 m away that only other cameras show. In the demo that is 8 in 100, and 15 to 29 in
+  100 when two of its six videos are put one second off. A scale that is wrong by a third hardly shows, so measure it with care.
+- **Places are as good as the clicks.** In drawn views with 8 pairs, each 3 pixels off, people are typically placed 0.14 m
+  wrong, and 0.18 m when the pairs lie in a quarter of the picture. The command names a camera whose fit does not tell how people
+  lean, mostly one with few or badly spread pairs. Its people are placed under the middle of their box, typically 0.4 m
+  wrong. A camera with a curved fit also places them there.
+- **The picture must have its true shape.** Correct a video that looks squeezed or stretched first, or its people land in worse places.
+- **The detector decides what a person is.** In the demo it takes human-shaped robots for people.
