@@ -10,11 +10,15 @@ dependencies = [
     "opencv-python-headless>=5.1.0.95",
 ]
 
+[project.optional-dependencies]
+detector = ["onnxruntime>=1.23,<1.24"]  # the last one for Macs with an Intel processor
+
 [dependency-groups]
 dev = [
     "playwright>=1.66.1",
     "pytest>=8",
     "ruff>=0.14",
+    "scipy>=1.15",
 ]
 
 [build-system]
@@ -29,3 +33,6 @@ extend-select = ["I", "N8", "UP", "B"]
 
 [project.scripts]
 floor = "camera_floor_map.screen:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]

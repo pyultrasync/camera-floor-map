@@ -4,11 +4,15 @@ import base64
 import json
 import mimetypes
 from pathlib import Path
+from urllib.parse import quote
 
 import cv2
 import numpy as np
 
 from camera_floor_map.fit import fit, fit_curved, move
+from camera_floor_map.people import later_start, read_starts, video_of
+
+STEADY_PAIRS = 25  # a curved fit from fewer can go wrong between the spots that were clicked
 
 
 def as_link(path):
@@ -57,52 +61,74 @@ def size_of(picture):
     return [width, height]
 
 
-def make_page(screen):
-    """Return the page for a screen's folder: the map called plan, and each camera whose pairs settle a fit.
+def matched_cameras(screen):
+    """Return each camera of a screen's folder whose pairs with the map called plan settle a fit, by name.
 
-    The folder may hold a walk through the scene, walk.json, with a video of it for each camera.
+    Each has its picture's size, its numbers both ways and the outline, on the map, of the floor it sees.
     """
-    pictures = dict(screen.pictures)
-    if "plan" not in pictures:
+    if "plan" not in screen.pictures:
         raise ValueError(f"{screen.folder} needs its floor map as plan.png or plan.jpg")
-    plan = pictures.pop("plan")
-    map_size = size_of(plan)
-    walk = screen.folder / "walk.json"
-    cameras = []
-    for name, picture in pictures.items():
+    map_size = size_of(screen.pictures["plan"])
+    cameras = {}
+    for name in screen.pictures:
+        if name == "plan":
+            continue
         on_map, on_camera = screen.pairs("plan", name)
         ways = both_ways(on_camera, on_map)
         if not ways:
             print(f"Left out {name}: its pairs do not settle a fit yet")
             continue
         to_map, to_camera = ways
-        size = size_of(picture)
+        size = size_of(screen.pictures[name])
         # The curved fit is only good among the spots it was clicked on.
         curved = len(to_camera) > 3
+        if curved and len(on_map) < STEADY_PAIRS:
+            print(
+                f"{name} has a curved fit from {len(on_map)} pairs: click {STEADY_PAIRS} or more, it may be far off"
+            )
         sees = (
             cv2.convexHull(np.array(on_map, np.int32))[:, 0].tolist()
             if curved
             else seen_area(to_camera, size, map_size)
         )
-        cameras.append(
-            {
-                "name": name,
-                "picture": as_link(picture),
-                "video": as_link(picture.with_suffix(".mp4")) if walk.exists() else None,
-                "size": size,
-                "to_map": to_map.tolist(),
-                "to_camera": to_camera.tolist(),
-                "sees": sees,
-            }
-        )
+        cameras[name] = {
+            "size": size,
+            "to_map": to_map.tolist(),
+            "to_camera": to_camera.tolist(),
+            "sees": sees,
+        }
     if not cameras:
         raise ValueError(
             f"No camera is matched to the plan yet. Click its pairs first: floor open {screen.folder}"
         )
+    return cameras
+
+
+def make_page(screen, cameras, people=None):
+    """Return the page for a screen's folder and its matched cameras, with the people of people.moments() if given.
+
+    Only the scene that comes with the tool holds a walk, walk.json, and its videos. With people, the page of your
+    own folder plays the videos that lie beside it.
+    """
+    walk = screen.folder / "walk.json"
+    scene = walk.exists()
+    views = []
+    for name, camera in cameras.items():
+        picture = screen.pictures[name]
+        video, later = None, 0
+        if scene:
+            video = as_link(picture.with_suffix(".mp4"))
+        elif people and (beside := video_of(screen, name)):
+            video = quote(beside.relative_to(screen.folder).as_posix())
+            later = later_start(read_starts(screen.folder), name)
+        views.append({"name": name, "picture": as_link(picture), "video": video, "later": later} | camera)
+    plan = screen.pictures["plan"]
     shown = {
-        "map": {"picture": as_link(plan), "size": map_size},
-        "cameras": cameras,
-        "walk": json.loads(walk.read_text()) if walk.exists() else None,
+        "map": {"picture": as_link(plan), "size": size_of(plan)},
+        "cameras": views,
+        "scene": scene,
+        "walk": json.loads(walk.read_text()) if scene and not people else None,
+        "people": people,
     }
     page = Path(__file__).with_name("cameras.html").read_text()
     return page.replace("DATA_GOES_HERE", json.dumps(shown))

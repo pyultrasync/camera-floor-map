@@ -9,6 +9,7 @@ import pytest
 from camera_floor_map.fit import (
     fit,
     fit_curved,
+    fit_meeting_point,
     fit_perspective,
     footprints,
     left_out_errors,
@@ -238,3 +239,48 @@ def test_vertical_edges_meet_right_below_a_ceiling_camera():
 def test_edges_that_do_not_settle_a_point_are_an_error(edges):
     with pytest.raises(ValueError, match="do not settle one point"):
         meeting_point(edges)
+
+
+def drawn_fit(monkeypatch, look_at, focal=620):
+    """Return the exact fit from the map to the camera, for a camera 6 m up, and the pixel where its vertical lines meet."""
+    monkeypatch.setitem(invented.CAMERAS, "drawn", ((0, 14), look_at, focal))
+    matrix = invented.camera_matrix("drawn")
+    return matrix[:, [0, 1, 3]], matrix[:2, 2] / matrix[2, 2]
+
+
+SIZE = invented.WIDTH, invented.HEIGHT
+
+
+@pytest.mark.parametrize("focal", [560, 2000])
+@pytest.mark.parametrize("look_at", [(8, 8), (85, -45), (0.5, 13.5), (0, 13.999)])
+def test_a_fit_tells_where_vertical_lines_meet(monkeypatch, look_at, focal):
+    to_camera, below = drawn_fit(monkeypatch, look_at, focal)
+    assert fit_meeting_point(to_camera, SIZE) == pytest.approx(below, rel=0.01)
+
+
+def test_a_view_straight_down_needs_no_exact_clicks(monkeypatch):
+    monkeypatch.setitem(invented.CAMERAS, "drawn", ((10, 7), (10, 6.999), 620))
+    spots = [(5, 4), (15, 4), (10, 5), (6, 7), (14, 7), (10, 9), (5, 10), (15, 10)]
+    on_map = np.multiply(spots, invented.METRE)
+    clicks = invented.seen("drawn", np.column_stack([on_map, np.zeros(8)]))
+    for seed in range(20):
+        off = np.random.default_rng(seed).normal(0, 2, clicks.shape)
+        to_camera = fit_perspective(on_map, clicks + off)["numbers"]
+        assert np.linalg.norm(fit_meeting_point(to_camera, SIZE) - np.divide(SIZE, 2)) < 200
+
+
+def test_a_fit_that_is_not_that_of_a_camera_has_no_meeting_point(monkeypatch):
+    to_camera, _ = drawn_fit(monkeypatch, (8, 8))
+    assert fit_meeting_point(to_camera * [1.05, 1, 1], SIZE) is not None
+    assert fit_meeting_point(to_camera * [1.4, 1, 1], SIZE) is None
+
+
+def test_a_camera_that_looks_up_a_little_has_no_meeting_point_in_front(monkeypatch):
+    to_camera, _ = drawn_fit(monkeypatch, (8, 8))
+    middle = invented.HEIGHT / 2
+    turn = np.radians(40)  # up from a view of 31 degrees down, about the picture's middle row
+    lens = np.array([[620, 0, invented.WIDTH / 2], [0, 620, middle], [0, 0, 1.0]])
+    up = np.array([[1, 0, 0], [0, np.cos(turn), np.sin(turn)], [0, -np.sin(turn), np.cos(turn)]])
+    looking_up = lens @ up @ np.linalg.inv(lens) @ to_camera
+    assert fit_meeting_point(looking_up, SIZE) is None
+    assert fit_meeting_point(lens @ up.T @ np.linalg.inv(lens) @ to_camera, SIZE) is not None

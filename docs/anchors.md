@@ -25,6 +25,8 @@ means 19 of 20.
 
 ## People found by a real detector
 
+![Detected people in a rendered warehouse, with their found and true places on its plan](people-on-the-plan.jpg)
+
 Rendered people with known places, in 240 pictures from four cameras in one warehouse scene. The cameras are 5.5 to 6 m
 up and look 24 to 35 degrees down. The detector is D-FINE small. Each floor fit uses 14 simulated clicks, 2 pixels off.
 Only people at least 40 pixels high count.
