@@ -94,8 +94,9 @@ For heads use `top`, for low boxes `centre`, with pairs clicked at that height.
 
 Can you help? [Open an issue](https://github.com/pyultrasync/camera-floor-map/issues).
 
-- **Hidden legs.** In the gyms, 30 and 35 in 100 partly hidden people were found. A detector that guesses the legs would help.
-- **Trails.** A trail changed 15.7 and 9.4 times per person per minute in the gyms, about 5 in the warehouses and 15 in their
+- **Hidden legs.** In one gym, open and then crowded, 30 and 35 in 100 partly hidden people were found. A detector that guesses
+  the legs would help.
+- **Trails.** A trail changed 15.7 and 9.4 times per person per minute in that gym, about 5 in the warehouses and 15 in their
   crowd. Better following would help.
 - **Robots** count as people. By design, nobody is recognised.
 
