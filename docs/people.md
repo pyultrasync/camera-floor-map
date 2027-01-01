@@ -5,6 +5,14 @@ as dots on the floor plan. `floor people demo` shows a scene that comes with the
 
     uv run --extra detector -p 3.12 floor people shop --scale 0.02
 
+On one minute of real video from two cameras in an open gym, the detector found 72 in 100 people in full view. A person found in
+both cameras became one dot 83% of the time. With a crowd in the gym it was 88 in 100, and 79%. In computer-made warehouses, 91 in
+100 people in full view had their dot in a busy room, 94 in a quiet one and 61 in a crowd. A dot is typically 0.14 to 0.16 m from the
+true place there. People with hidden legs are often missed or placed wrongly, and 29 in 100 dots of the quiet room showed nobody.
+[All results](#how-well-it-works).
+
+**Do not count visitors with it, or say how long one person stayed.** Trails break and can pass to somebody else.
+
 ## What it needs
 
 - The folder you matched with `floor open <folder>`, with the floor plan called `plan`.
@@ -250,24 +258,30 @@ Scenes: [PhysicalAI-SmartSpaces](https://huggingface.co/datasets/nvidia/Physical
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the true boxes of partly hidden people are computed, and end 0.01 to 0.02 of
 the body's height below the real outline.
 
-## Limits
+## Where it can improve
 
-- **A place without a dot can have somebody in it.** A box is left out when it is too short for a standing person at that spot, or
-  much shorter than the same person's boxes half a second before and after, because the feet are then likely hidden. That can
-  leave out people who sit or crouch, and small children. The command prints how many boxes it left out for each camera.
-  One box that is much too tall can also hide its person for about a second.
-  With boxes on fewer than 20 different spots only the second rule works, and with a curved fit neither does, so there a
-  person with hidden feet has a dot too far away.
-- **It is not recognition.** A trail can break, and it can pass to somebody else when people come close to each other.
-  Somebody who leaves every camera's view and comes back has a new trail. Do not count visitors with it, or say how long one
-  person stayed. People close to each other
-  can swap their trails when they dress alike, or when there is no video.
-- **The cameras must agree.** With a video out of step, one person becomes two dots. The command prints how many
-  dots have another dot 0.75 to 2 m away that only other cameras show. In the demo that is 8 in 100, and 15 to 29 in
-  100 when two of its six videos are put one second off. A scale that is wrong by a third hardly shows, so measure it with care.
-- **Places are as good as the clicks.** In drawn views with 8 pairs, each 3 pixels off, people are typically placed 0.14 m
-  wrong, and 0.18 m when the pairs lie in a quarter of the picture. The command names a camera whose fit does not tell how people
-  lean, mostly one with few or badly spread pairs. Its people are placed under the middle of their box, typically 0.4 m
-  wrong. A camera with a curved fit also places them there.
-- **The picture must have its true shape.** Correct a video that looks squeezed or stretched first, or its people land in worse places.
-- **The detector decides what a person is.** In the demo it takes human-shaped robots for people.
+If you can help with one of these, [open an issue](https://github.com/pyultrasync/camera-floor-map/issues).
+
+- **People with hidden feet.** In the gym, 30 and 35 in 100 partly hidden people got a box. A detector that guesses the whole body
+  would help.
+- **People who sit or crouch, and small children.** They can be left out, so a place without a dot can have somebody in it. A box is
+  left out when it is too short for a standing person at that spot, or much shorter than the same person's boxes half a second before
+  and after, because the feet are then likely hidden. The command prints how many boxes it left out for each camera. One box that is
+  much too tall can also hide its person for about a second. With boxes on fewer than 20 different spots only the second rule works,
+  and with a curved fit neither does, so there a person with hidden feet has a dot too far away. A way to tell sitting from hidden
+  would help.
+- **Trails that last.** They changed 15.7 times per person per minute on the open floor of the gym and 9.4 in its crowd. People close
+  to each other can swap their trails when they dress alike, or when there is no video. In a crowd the following breaks often even
+  with perfect boxes, so a better way to follow would help there.
+- **Videos out of step.** One person then becomes two dots. The command prints how many dots have another dot 0.75 to 2 m away that
+  only other cameras show. In the demo that is 8 in 100, and 15 to 29 in 100 when two of its six videos are put one second off.
+  Finding the time difference from the videos would help.
+- **Few or badly spread pairs.** In drawn views with 8 pairs, each 3 pixels off, people are typically placed 0.14 m wrong, and 0.18 m
+  when the pairs lie in a quarter of the picture. The command names a camera whose fit does not tell how people lean. Its people are
+  placed under the middle of their box, typically 0.4 m wrong. A camera with a curved fit also places them there.
+- **Robots and dummies.** The detector decides what a person is. In the demo it takes human-shaped robots for people.
+- **Longer videos and live cameras** are untested. Results would help.
+
+By design, it recognises nobody: somebody who leaves every camera's view and comes back has a new trail. The picture must have its
+true shape, so correct a video that looks squeezed or stretched first. Measure `--scale` with care: one that is wrong by a third
+hardly shows.
