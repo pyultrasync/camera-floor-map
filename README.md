@@ -53,9 +53,11 @@ The detector is [ustc-community/dfine_s_coco](https://huggingface.co/ustc-commun
 download the first time. `--scale`: metres per plan pixel.
 
 In computer-made warehouses, 91 in 100 people in full view had their dot within 1 m in a busy room, 94 in a quiet one, 61 in a
-crowd. In the quiet room 29 in 100 dots showed nobody. A trail changed about 5 times per person per minute, 15 in the crowd. A
-detector trained for your cameras could find 87 to 98 in 100, by a simulation. Real cameras are untested, robots count as
-people, nobody is recognised. [Results, files and limits](docs/people.md).
+crowd. In the quiet room 29 in 100 dots showed nobody. A trail changed about 5 times per person per minute, 15 in the crowd.
+
+On short public videos from real cameras, a person found in both cameras became one dot 83% of the time in an open gym, 79%
+in a crowded one. People with hidden legs are often missed or placed wrongly. Robots count as people, nobody is recognised.
+[Results, files and limits](docs/people.md).
 
 ## Your own pictures
 

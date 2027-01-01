@@ -75,8 +75,8 @@ that its tracks had, or else the trail of the closest earlier dot that a person 
 Four steps make a trail: a detector finds people in each picture, the tool follows them in each camera, puts them on the plan,
 and joins what several cameras see. Each step is measured on its own here, so that you can see which one a fault comes from.
 
-The scenes are computer-made warehouses with six cameras each, where the true place of everybody is known. **Real cameras are
-untested.** Each cell gives three rooms, for one minute at 6 pictures a second: **busy** (20 people and 16 walking robots) /
+The scenes are computer-made warehouses with six cameras each, where the true place of everybody is known.
+[Real cameras](#real-cameras) have their own results below. Each cell gives three rooms, for one minute at 6 pictures a second: **busy** (20 people and 16 walking robots) /
 **quiet** (10 people among shelves) / **crowded** (88 people). The columns are three detectors:
 
 - **Free**: the detector that comes with the tool, as it is.
@@ -207,6 +207,42 @@ second and every third of the same pictures.
 On the plan, 3 or 2 moments a second do about as well as 6 here, for a half or a third of the detector's work. In a single
 camera the tracks break about 19% more often at 3, and 30% more often at 2. The other two rooms were not tried at a lower
 rate. IDF1 is lower than in the tables above because it asks for one number per person over four minutes instead of one.
+
+### Real cameras
+
+![Dots with short tails on the plan of a basketball court, and boxes around the same people in two cameras](people-gym.jpg)
+
+[Watch the 12-second clip](https://pyultrasync.com/camera-floor-map/#videos).
+
+Two cameras in one gym, one minute each time, with the free detector and the normal settings: once with the floor open and
+people walking, once with a crowd of 25 to 30 among chairs and tables. The picture shows the open floor.
+
+| | Open floor | Crowd |
+|---|---|---|
+| People in full view who have a box, in 100 | 72 | 88 |
+| Partly hidden people who have a box, in 100 | 30 | 35 |
+| Distance between the places two cameras give one person, typical | 0.25 m | 0.20 m |
+| the same, more than 1 m, in 100 | 5 | 17 |
+| Same person found in both cameras, joined, in 100 | 83 | 79 |
+| Joined dots that mix two people, in 100 | 4 | 8 |
+| Changes of trail per person per minute | 15.7 | 9.4 |
+| Trail time spent on somebody else, in 100 | 7 | 8 |
+
+- **Hidden feet cause most of the large distances.** In a sample of 120 moments in the crowd, 11 of the 14 over 1 m had feet
+  hidden in at least one camera. Place cameras so that they see feet.
+- **Small people are missed.** On the open floor one camera found 92 in 100 people in full view. The other, which sees many of
+  them far away, found 59.
+- **People side by side are swapped or merged.** That happens often on the open floor, where many walk in pairs.
+- **Dummies look like people.** In one view of a shop, more than half of the boxes were on dummies and clothes racks.
+
+The boxes were checked by eye, by the AI agent that ran the test. The other rows use the boxes that come with the videos, which
+leave many people out, so dots with nobody are not counted. Longer videos and live cameras are untested.
+
+Gym videos: [MEVA](https://mevadata.org) by Kitware and IARPA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Heads blurred, lens curve removed, points and lines added. Shop video: EC Funded
+[CAVIAR](https://homepages.inf.ed.ac.uk/rbf/CAVIAR/) project/IST 2001 37540.
+
+### A better detector
 
 To use a better detector, put its boxes in `boxes.csv` as [described above](#boxes-of-your-own-detector).
 
