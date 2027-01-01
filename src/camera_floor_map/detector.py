@@ -112,12 +112,12 @@ def write_boxes(screen, cameras, rate, weights=None):
 
     lines = []
     for name, video in videos.items():
-        found = [
-            [name, round(seconds, 3), *box[:4].round(1), round(box[4], 2)]
-            for seconds, picture in pictures(video, rate, later[name])
-            for box in find(picture)
-        ]
-        print(f"{name}: {len(found)} boxes")
+        found = []
+        for seconds, picture in pictures(video, rate, later[name]):
+            at = name, round(seconds, 3)
+            boxes = [[*at, *box[:4].round(1), round(box[4], 2)] for box in find(picture)]
+            found += boxes or [[*at, *[""] * 5]]  # nobody, but there was a picture
+        print(f"{name}: {sum(line[-1] != '' for line in found)} boxes")
         lines += found
     with open(screen.folder / "boxes.csv", "w", newline="") as file:
         csv.writer(file).writerows([["camera", "seconds", *SIDES, "score"], *lines])

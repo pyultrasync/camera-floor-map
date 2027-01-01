@@ -52,10 +52,10 @@ The detector is [ustc-community/dfine_s_coco](https://huggingface.co/ustc-commun
 download the first time. `--scale`: metres per plan pixel.
 
 On short public videos from two real cameras, the detector found 72 in 100 people in full view in an open gym, 88 in a
-crowded one. A person found in both cameras became one dot 83% and 79% of the time.
+crowded one. A person found in both cameras became one dot 84% and 80% of the time.
 
-In computer-made warehouses, 91 in 100 people in full view had their dot within 1 m in a busy room, 94 in a quiet one, 61 in a
-crowd. In the quiet room 29 in 100 dots showed nobody. People with hidden legs are often missed or placed wrongly, so do
+In computer-made warehouses, 91 in 100 people in full view had their dot within 1 m in a busy room, 94 in a quiet one, 60 in a
+crowd. In the quiet room 28 in 100 dots showed nobody. People with hidden legs are often missed or placed wrongly, so do
 not count visitors with it. [Results and files](docs/people.md).
 
 ## Your own pictures
@@ -96,7 +96,7 @@ Can you help? [Open an issue](https://github.com/pyultrasync/camera-floor-map/is
 
 - **Hidden legs.** In one gym, open and then crowded, 30 and 35 in 100 partly hidden people were found. A detector that guesses
   the legs would help.
-- **Trails.** A trail changed 15.7 and 9.4 times per person per minute in that gym, about 5 in the warehouses and 15 in their
+- **Trails.** A trail changed 10.4 and 8.0 times per person per minute in that gym, 3 to 4 in the warehouses and 11 in their
   crowd. Better following would help.
 - **Robots** count as people. By design, nobody is recognised.
 

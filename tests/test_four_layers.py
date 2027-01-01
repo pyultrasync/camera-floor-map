@@ -101,6 +101,16 @@ def test_misses_and_boxes_on_nobody_or_twice_on_somebody_are_counted(shop):
     assert found["precision, robots left aside %"] == pytest.approx(100 * (people - 6) / (people - 6 + 4))
 
 
+def test_lines_of_pictures_with_nobody_are_not_boxes(shop):
+    def away(seconds, camera, who, box):
+        return None if camera == "door" and 1 <= seconds < 2 else box
+
+    write_boxes(shop, away)
+    without = four_layers(shop, SCALE, exact=False)
+    write_boxes(shop, away, more=[("door", step / 6, "", "", "", "", "") for step in range(6, 12)])
+    assert json.dumps(four_layers(shop, SCALE, exact=False)) == json.dumps(without)
+
+
 def test_a_box_that_ends_too_high_finds_the_person_but_puts_the_feet_too_far_away(shop):
     write_boxes(shop)
     exact = four_layers(shop, SCALE, exact=False)["your boxes"]["detection"]

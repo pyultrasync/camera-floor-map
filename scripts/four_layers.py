@@ -419,10 +419,14 @@ def run(folder, truth, scale, rate):
             calls.append((seconds, boxes, follow(seconds, boxes, colours)))
             return calls[-1][2]
 
-        with mock.patch.object(people, "follow", followed):
+        judge = mock.patch.object(people, "often_seen", wraps=people.often_seen)
+        with mock.patch.object(people, "follow", followed), judge as judged:
             ones = people.place_boxes(screen, {name: camera}, scale)
         # The first call makes the tracks. The second is for boxes cut short.
         seconds, boxes, numbers = calls[0] if calls else ([], [], [])
+        if calls:
+            kept = people.often_seen(*judged.call_args.args)
+            seconds, boxes, numbers = seconds[kept], boxes[kept], numbers[kept]
         tracks[name] = []
         figure_of = {}
         for now in np.unique(seconds):
@@ -454,7 +458,8 @@ def measure(folder, scale, rate, truth, matrices):
                 f"{camera} has pictures at {first} and {seconds} seconds, which are one moment at --rate {rate}: "
                 "give the rate of the boxes, or a boxes.csv with fewer pictures."
             )
-        lines[camera, moment].append([float(line[side]) for side in (*people.SIDES, "score")])
+        if line["left"]:  # else a picture with nobody
+            lines[camera, moment].append([float(line[side]) for side in (*people.SIDES, "score")])
     if missing := sorted(set(matched_cameras(Screen(folder))) - set(matrices)):
         raise SystemExit(f"true_cameras.json has no {', '.join(missing)}: no camera may be left out.")
     screen, cameras, ratios, tracks, placed, dots = run(folder, truth, scale, rate)

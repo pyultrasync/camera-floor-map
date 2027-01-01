@@ -71,7 +71,7 @@ def test_what_a_real_detector_found_lands_near_the_true_places():
         true[float(line["seconds"])].append((float(line["x"]), float(line["y"])))
     placed = place_boxes(*matched(EXAMPLE), 1 / PLAN_METRE)
     away = [np.linalg.norm(np.subtract(true[one["seconds"]], one["place"]), axis=1).min() for one in placed]
-    assert len(placed) > 2600 and {one["camera"] for one in placed} == {f"camera-{i}" for i in range(1, 7)}
+    assert len(placed) > 2500 and {one["camera"] for one in placed} == {f"camera-{i}" for i in range(1, 7)}
     assert np.median(away) < 0.2 * PLAN_METRE
     assert np.percentile(away, 95) < PLAN_METRE
 
@@ -506,7 +506,7 @@ def test_a_person_boxed_twice_in_one_picture_is_one_dot_with_the_surer_box(shop)
 @pytest.mark.parametrize(("rate", "trails"), [(6, 2), (3, 2), (2, 1), (1, 1)])
 def test_a_trail_reaches_as_far_as_a_person_walks_between_two_pictures(shop, rate, trails):
     lines = []
-    for step, x in enumerate([5, 6.2, 6.2]):
+    for step, x in enumerate([5] * 4 + [6.2] * 4):
         lines.append(["door", step / rate, *box_around(np.vstack(person("door", x, 9.5, 1.7))), 1])
     write_boxes(shop, lines)
     assert len({dot["trail"] for dot in find_people(*matched(shop), SCALE, rate)}) == trails
@@ -524,6 +524,72 @@ def test_two_people_never_share_a_trail(shop):
     boxes = [box_around(np.vstack(person("door", x, 9.5, 1.7))) for x in (5, 5.7)]
     write_boxes(shop, [["door", 0, *boxes[0], 1], ["door", 0.25, *boxes[0], 1], ["door", 0.25, *boxes[1], 1]])
     assert [dot["trail"] for dot in find_people(*matched(shop), SCALE)] == [1, 1, 2]
+
+
+def test_three_stray_boxes_are_no_person_and_a_short_walk_is_one(shop):
+    def boxes(start, steps):
+        places = [(start / 6 + step / 6, 7 + step / 6) for step in range(steps)]
+        return [["door", now, *box_around(np.vstack(person("door", x, 9.5, 1.7))), 1] for now, x in places]
+
+    write_boxes(shop, boxes(0, 6) + boxes(12, 3))
+    people = find_people(*matched(shop), SCALE)
+    assert [round(dot["seconds"] * 6) for dot in people] == list(range(6))
+
+
+@pytest.mark.parametrize("spots", [[(7, 9.5), (9, 9.5), (11, 9.5)], [(7, 9.5)] * 3])
+def test_a_camera_with_nothing_but_stray_boxes_shows_nobody(shop, spots):
+    lines = [
+        ["door", i / 6, *box_around(np.vstack(person("door", *at, 1.7))), 1] for i, at in enumerate(spots)
+    ]
+    write_boxes(shop, lines)
+    assert find_people(*matched(shop), SCALE) == []
+
+
+@pytest.mark.parametrize(
+    "stray", [[60 + 12 * i for i in range(30)], [60 + 30 * i + j for i in range(12) for j in (0, 1)]]
+)
+def test_a_quiet_view_shows_nobody_when_boxes_csv_has_its_empty_pictures(shop, stray):
+    def line(step, x):
+        return ["door", step / 6, *box_around(np.vstack(person("door", x, 9.5, 1.7))), 1]
+
+    lines = [line(step, 5 + step / 6) for step in range(30)] + [line(step, 7) for step in stray]
+    write_boxes(shop, lines)
+    assert len(find_people(*matched(shop), SCALE)) > 30  # an empty view looks like a slow camera
+    empty = [["door", step / 6, "", "", "", "", ""] for step in {*range(440)} - {*range(30), *stray}]
+    write_boxes(shop, lines + empty)
+    people = find_people(*matched(shop), SCALE)
+    assert [round(dot["seconds"] * 6) for dot in people] == list(range(30))
+
+
+def test_boxes_of_tracks_left_out_still_teach_how_tall_people_look(shop):
+    boxes, _, behind, _ = crowd(shop)
+    hidden = [["door", 100 + step / 6, *boxes[behind][0], 1] for step in range(6)]
+    write_boxes(shop, hidden)
+    assert len(place_boxes(*matched(shop), SCALE)) == 6  # nothing to learn from
+    whole = np.random.default_rng(0).permutation(boxes[~behind])
+    write_boxes(shop, [["door", step / 6, *box, 1] for step, box in enumerate(whole)] + hidden)
+    assert place_boxes(*matched(shop), SCALE) == []
+
+
+def test_one_fast_moment_does_not_cost_people_their_dots_later(shop):
+    fast, slow = np.arange(13) / 6, np.arange(5, 35, 0.5)
+    lines = [
+        ["door", now, *box_around(np.vstack(person("door", x, 9.5, 1.7))), 1]
+        for x, times in ((5, fast), (9, slow))
+        for now in times
+    ]
+    write_boxes(shop, lines)
+    assert len(find_people(*matched(shop), SCALE)) == len(fast) + len(slow)
+
+
+def test_a_fast_walker_has_every_dot_when_pictures_are_few_and_not_exactly_on_time(shop):
+    times = np.arange(120) / 2 + np.random.default_rng(0).uniform(-0.05, 0.05, 120) + 0.05
+    lines = []
+    for now in times:
+        x = 4 + abs(now * 2.5 % 16 - 8)  # to and fro
+        lines.append(["door", now, *box_around(np.vstack(person("door", x, 9.5, 1.7))), 1])
+    write_boxes(shop, lines)
+    assert len(place_boxes(*matched(shop), SCALE)) == 120
 
 
 def test_a_video_out_of_step_gives_dots_beside_themselves(shop):

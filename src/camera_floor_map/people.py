@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from camera_floor_map.fit import fit_meeting_point, footprints, move
-from camera_floor_map.tracks import closest_first, cut_short, follow, shared
+from camera_floor_map.tracks import closest_first, cut_short, follow, often_seen, shared
 
 SIDES = ("left", "top", "right", "bottom")
 SAME_PERSON = 0.5  # part of the area of two boxes that they share
@@ -153,6 +153,7 @@ def place_boxes(screen, cameras, scale):
 
     The cameras are what matched_cameras() returns. The boxes are in pixels of the camera's video, <camera>.mp4, and are
     returned in pixels of its picture. Without a video they are in pixels of the picture already. All seconds are given in the time of the video that started first.
+    A track with too few boxes is no person, as often_seen() says.
     A box is left out when its feet are not on floor that the camera sees, or when the picture's lower edge cuts it off.
     So is a box too short for a standing person, or much shorter than the others of its track: its feet are likely
     hidden, and its place would be too far away. This can also leave out people who sit or crouch, and small children.
@@ -167,7 +168,8 @@ def place_boxes(screen, cameras, scale):
         raise ValueError(f"boxes.csv names a camera without a picture: {', '.join(sorted(strangers))}")
     placed = []
     for name, camera in cameras.items():
-        found = without_doubles([line for line in lines if line["camera"] == name])
+        own = [line for line in lines if line["camera"] == name]
+        found = without_doubles([line for line in own if line["left"]])  # the others are pictures with nobody
         if not found:
             continue
         later = later_start(starts, name)
@@ -178,6 +180,7 @@ def place_boxes(screen, cameras, scale):
             colours = read_colours(video, seconds, boxes)
             boxes *= np.tile(np.divide(camera["size"], video_size(video)), 2)
         seconds += later
+        pictures = np.unique([float(line["seconds"]) for line in own]) + later
         tracks = follow(seconds, boxes, colours)
         kind = "curved" if len(camera["to_map"]) > 3 else "perspective"
         fitted = {"fit": kind, "numbers": camera["to_map"]}
@@ -204,7 +207,9 @@ def place_boxes(screen, cameras, scale):
                 )
             else:
                 places = under_the_person(boxes, fitted, meeting, HALF_A_BODY / scale)
-        for i in np.flatnonzero(on_floor)[~hidden]:
+        # Only now, as the boxes left out here helped to learn how tall people look.
+        on_floor[on_floor] = ~hidden
+        for i in np.flatnonzero(on_floor & often_seen(seconds, tracks, pictures)):
             one = {"camera": name, "seconds": float(seconds[i]), "track": (name, int(tracks[i]))}
             placed.append(one | {"box": boxes[i].tolist(), "place": places[i].tolist()})
     return sorted(placed, key=lambda one: one["seconds"])

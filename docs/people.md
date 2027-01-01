@@ -6,9 +6,9 @@ as dots on the floor plan. `floor people demo` shows a scene that comes with the
     uv run --extra detector -p 3.12 floor people shop --scale 0.02
 
 On one minute of real video from two cameras in an open gym, the detector found 72 in 100 people in full view. A person found in
-both cameras became one dot 83% of the time. With a crowd in the gym it was 88 in 100, and 79%. In computer-made warehouses, 91 in
-100 people in full view had their dot in a busy room, 94 in a quiet one and 61 in a crowd. A dot is typically 0.14 to 0.16 m from the
-true place there. People with hidden legs are often missed or placed wrongly, and 29 in 100 dots of the quiet room showed nobody.
+both cameras became one dot 84% of the time. With a crowd in the gym it was 88 in 100, and 80%. In computer-made warehouses, 91 in
+100 people in full view had their dot in a busy room, 94 in a quiet one and 60 in a crowd. A dot is typically 0.14 to 0.16 m from the
+true place there. People with hidden legs are often missed or placed wrongly, and 28 in 100 dots of the quiet room showed nobody.
 [All results](#how-well-it-works).
 
 **Do not count visitors with it, or say how long one person stayed.** Trails break and can pass to somebody else.
@@ -42,7 +42,7 @@ small, a ready-made detector. The model is
   `--weights <file>`. That file is not checked.
 - The command first times itself on one picture, and says how long the videos will take.
 - The boxes are saved as `boxes.csv` in the folder and used again the next time. Delete the file to look again, for example at
-  a higher rate.
+  a higher rate. A picture with nobody has a line without a box.
 
 ## Boxes of your own detector
 
@@ -53,6 +53,9 @@ Without the extra, put `boxes.csv` in the folder yourself: one line per box, in 
 
 The videos are then read only for their size and for people's colours. Without a video, the boxes are in pixels of the
 picture. If your detector looked at fewer than 6 pictures a second, give that number as `--rate`.
+
+Add a line with empty box fields, such as `door,0.5,,,,,`, for each picture where your detector found nobody: without these lines, a
+quiet view looks like a slow camera, and a false box that shows for a moment can become a dot.
 
 A camera matched on a picture corrected by the lens tool needs this file too, with the boxes in pixels of that picture and no video
 beside it.
@@ -71,6 +74,12 @@ In each camera, the boxes of one person form a track. A track expects its next b
 a box that overlaps that place and has much the same colours on the upper and the lower body. The colours are read from the
 video each time, which adds about 3 seconds per camera for each minute of video, and are never saved. Without a video, speed
 and overlap decide alone.
+
+A track counts as a person once it has 4 boxes within one second, at 6 pictures a second. At 3 pictures a second 2 boxes are
+enough, and at 2.5 or fewer one is. The tool reads from `boxes.csv` how far apart the pictures are at that time. This leaves out
+most things that the detector takes for a person for a moment. It also leaves out real people who are followed only for a moment,
+which is most of what it drops in a crowd. Everybody else keeps all their boxes, the first ones too. When only one
+or two pictures of a camera are in the file, all their boxes count.
 
 The feet are moved to the plan. People lean in the picture, so their feet are not always in the middle of the box's bottom edge:
 the camera's fit tells which way they lean. A box ends at the nearest toe, so the place then moves 0.12 m away from the camera, to
@@ -133,17 +142,18 @@ share 0.3 of their joint area.
 
 The middle one of the six cameras, and the worst one in the second row of each pair. A **break** is a person who goes on under
 another number, while in view all the time or after at most half a second out of view. Per minute counts only the time with a
-track. A track **holds two people** when it is on each of them for a second or more.
+track. A track **holds two people** when it is on each of them for a second or more. Tracks with too few boxes are not counted
+here.
 
 | | Free | Better (estimate) | Perfect |
 |---|---|---|---|
-| Time in view during which a person is followed, in 100 | 72 / 71 / 40 | 86 / 86 / 67 | 98 / 99 / 93 |
-| worst camera | 63 / 56 / 22 | 80 / 73 / 56 | 98 / 99 / 91 |
-| Breaks per person per minute | 8.4 / 5.8 / 17.5 | 7.4 / 3.3 / 12.0 | 4.5 / 1.0 / 12.9 |
-| worst camera | 12.6 / 9.6 / 19.0 | 9.8 / 8.5 / 21.4 | 6.3 / 3.0 / 21.1 |
-| Half of the time is followed for at least, seconds | 11 / 25 / 7 | 14 / 28 / 11 | 15 / 39 / 11 |
+| Time in view during which a person is followed, in 100 | 71 / 71 / 39 | 84 / 86 / 65 | 97 / 99 / 91 |
+| worst camera | 62 / 55 / 21 | 78 / 72 / 55 | 96 / 98 / 89 |
+| Breaks per person per minute | 6.4 / 2.2 / 9.9 | 4.6 / 2.1 / 7.2 | 2.9 / 0.6 / 8.7 |
+| worst camera | 8.8 / 6.3 / 11.6 | 6.3 / 4.6 / 10.1 | 3.6 / 2.6 / 9.1 |
+| Half of the time is followed for at least, seconds | 12 / 25 / 8 | 15 / 33 / 12 | 17 / 39 / 12 |
 | Tracks that hold two people, in 100 | 6 / 2 / 8 | 4 / 2 / 10 | 6 / 4 / 14 |
-| IDF1, the usual score for following | 48 / 48 / 28 | 55 / 67 / 42 | 61 / 75 / 47 |
+| IDF1, the usual score for following | 49 / 48 / 29 | 56 / 67 / 43 | 61 / 75 / 48 |
 
 Tracks without any fault would score 73 / 84 / 83, as a person who leaves the view and comes back gets a new track. In the crowd
 even perfect boxes leave many breaks: people hide each other, their boxes overlap, and the following mixes them up. There the
@@ -154,7 +164,7 @@ tracking itself is the limit.
 | | Free | Better (estimate) | Perfect |
 |---|---|---|---|
 | Distance from the true place, typical | 0.14 / 0.14 / 0.16 m | 0.14 / 0.12 / 0.14 m | 0.12 / 0.11 / 0.11 m |
-| 19 in 20 are within | 0.6 / 1.9 / 1.4 m | 0.5 / 1.2 / 0.6 m | 0.4 / 0.7 / 0.5 m |
+| 19 in 20 are within | 0.5 / 1.9 / 1.2 m | 0.5 / 1.2 / 0.6 m | 0.4 / 0.7 / 0.5 m |
 | More than 1 m off, in 100 | 2 / 13 / 6 | 2 / 7 / 3 | 2 / 3 / 2 |
 
 The matching of the cameras adds little to this. With 24 pairs, each clicked a pixel off, the exact point under a person lands
@@ -180,16 +190,16 @@ trail belongs to the person it shows longest; time on anybody else is a mix-up.
 
 | | Free | Better (estimate) | Perfect | Joining alone |
 |---|---|---|---|---|
-| People in full view of a camera who have a dot, in 100 | 91 / 94 / 61 | 98 / 97 / 87 | 100 / 100 / 98 | 100 |
-| Dots with nobody within 1 m, in 100 | 5 / 29 / 5 | 5 / 15 / 3 | 3 / 2 / 1 | 0 |
-| Same person in two cameras, joined, in 100 | 96 / 63 / 87 | 94 / 91 / 93 | 94 / 97 / 96 | 100 |
+| People in full view of a camera who have a dot, in 100 | 91 / 94 / 60 | 98 / 97 / 87 | 100 / 100 / 97 | 100 |
+| Dots with nobody within 1 m, in 100 | 4 / 28 / 5 | 4 / 15 / 2 | 3 / 2 / 1 | 0 |
+| Same person in two cameras, joined, in 100 | 97 / 63 / 88 | 95 / 91 / 93 | 95 / 97 / 96 | 100 |
 | Joined dots that mix two people, in 100 | 2 / 2 / 11 | 2 / 1 / 9 | 2 / 0 / 7 | 0 |
-| People shown twice, in 100 | 2 / 22 / 5 | 5 / 10 / 4 | 5 / 3 / 3 | 0 |
-| Changes of trail per person per minute | 4.7 / 5.0 / 15.0 | 2.5 / 2.3 / 7.2 | 1.6 / 0.2 / 5.0 | 0 / 0 / 0.1 |
-| Trail time spent on somebody else, in 100 | 4.5 / 1.9 / 12.5 | 6.2 / 1.8 / 11.7 | 7.8 / 9.5 / 17.2 | 0 / 0 / 0.8 |
-| IDF1 on the plan | 62 / 54 / 37 | 68 / 75 / 55 | 80 / 86 / 63 | 99 / 96 / 97 |
+| People shown twice, in 100 | 2 / 22 / 4 | 4 / 10 / 4 | 5 / 3 / 3 | 0 |
+| Changes of trail per person per minute | 3.7 / 3.0 / 10.9 | 2.1 / 1.2 / 5.8 | 1.5 / 0.2 / 4.2 | 0 / 0 / 0.1 |
+| Trail time spent on somebody else, in 100 | 3.4 / 1.9 / 12.5 | 6.2 / 1.8 / 11.2 | 7.9 / 9.5 / 16.1 | 0 / 0 / 0.8 |
+| IDF1 on the plan | 62 / 54 / 37 | 71 / 75 / 55 | 79 / 86 / 62 | 99 / 96 / 97 |
 
-In the quiet room 29 of 100 dots stand where nobody is. About half of them are boxes that fit nobody. The other half are people put
+In the quiet room 28 of 100 dots stand where nobody is. About half of them are boxes that fit nobody. The other half are people put
 too far away.
 
 A better detector finds more people and breaks fewer trails, but it does not cure the mix-ups. With perfect boxes a mix-up even
@@ -205,15 +215,16 @@ second and every third of the same pictures.
 | Moments per second | 6 | 3 | 2 |
 |---|---|---|---|
 | People in full view of a camera who have a dot, in 100 | 89 | 89 | 90 |
-| Dots with nobody within 1 m, in 100 | 7 | 7 | 7 |
+| Dots with nobody within 1 m, in 100 | 6 | 6 | 7 |
 | Distance of the boxes from the true place, typical, and 19 in 20 within | 0.14, 0.8 m | 0.14, 0.8 m | 0.14, 0.8 m |
-| Breaks per person per minute in the middle camera | 9.2 | 11.0 | 12.1 |
-| Changes of trail per person per minute on the plan | 6.7 | 7.2 | 6.4 |
-| Trail time spent on somebody else, in 100 | 7.7 | 7.3 | 7.8 |
-| IDF1 on the plan | 30 | 24 | 28 |
+| Breaks per person per minute in the middle camera | 6.9 | 8.3 | 12.1 |
+| Changes of trail per person per minute on the plan | 5.3 | 5.9 | 6.4 |
+| Trail time spent on somebody else, in 100 | 8.6 | 7.3 | 7.8 |
+| IDF1 on the plan | 31 | 25 | 28 |
 
-On the plan, 3 or 2 moments a second do about as well as 6 here, for a half or a third of the detector's work. In a single
-camera the tracks break about 19% more often at 3, and 30% more often at 2. The other two rooms were not tried at a lower
+3 or 2 moments a second find and place people about as well as 6 here, for a half or a third of the detector's work. On the
+plan the trails change about 11% more often at 3, and 20% more often at 2. In a single camera the tracks break about 20% more
+often at 3, and 76% more often at 2, where one box is enough for a track. The other two rooms were not tried at a lower
 rate. IDF1 is lower than in the tables above because it asks for one number per person over four minutes instead of one.
 
 ### Real cameras
@@ -230,10 +241,10 @@ people walking, once with a crowd of 25 to 30 among chairs and tables. The pictu
 | People in full view who have a box, in 100 | 72 | 88 |
 | Partly hidden people who have a box, in 100 | 30 | 35 |
 | Distance between the places two cameras give one person, typical | 0.25 m | 0.20 m |
-| the same, more than 1 m, in 100 | 5 | 17 |
-| Same person found in both cameras, joined, in 100 | 83 | 79 |
+| the same, more than 1 m, in 100 | 5 | 16 |
+| Same person found in both cameras, joined, in 100 | 84 | 80 |
 | Joined dots that mix two people, in 100 | 4 | 8 |
-| Changes of trail per person per minute | 15.7 | 9.4 |
+| Changes of trail per person per minute | 10.4 | 8.0 |
 | Trail time spent on somebody else, in 100 | 7 | 8 |
 
 - **Hidden feet cause most of the large distances.** In a sample of 120 moments in the crowd, 11 of the 14 over 1 m had feet
@@ -270,7 +281,7 @@ If you can help with one of these, [open an issue](https://github.com/pyultrasyn
   much too tall can also hide its person for about a second. With boxes on fewer than 20 different spots only the second rule works,
   and with a curved fit neither does, so there a person with hidden feet has a dot too far away. A way to tell sitting from hidden
   would help.
-- **Trails that last.** They changed 15.7 times per person per minute on the open floor of the gym and 9.4 in its crowd. People close
+- **Trails that last.** They changed 10.4 times per person per minute on the open floor of the gym and 8.0 in its crowd. People close
   to each other can swap their trails when they dress alike, or when there is no video. In a crowd the following breaks often even
   with perfect boxes, so a better way to follow would help there.
 - **Videos out of step.** One person then becomes two dots. The command prints how many dots have another dot 0.75 to 2 m away that

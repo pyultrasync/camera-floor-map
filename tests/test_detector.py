@@ -28,6 +28,8 @@ class RedFinder:
         picture = given["pixel_values"][0]
         assert picture.shape == (3, 640, 640) and picture.dtype == np.float32 and picture.max() <= 1
         rows, columns = np.nonzero(picture[0] > 0.5)
+        if not len(rows):
+            return np.full((1, 3, 80), -9.0), np.zeros((1, 3, 4))
         left, top, right, bottom = columns.min(), rows.min(), columns.max() + 1, rows.max() + 1
         place = np.array([(left + right) / 2, (top + bottom) / 2, right - left, bottom - top]) / 640
         scores = np.full((1, 3, 80), -9.0)
@@ -38,11 +40,12 @@ class RedFinder:
 
 
 def write_video(path, per_second, seconds):
-    """A red block steps 10 pixels to the right in every picture."""
+    """A red block moves 100 pixels a second to the right."""
     video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), per_second, SIZE)
     for step in range(per_second * seconds):
         picture = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
-        picture[150:250, 100 + 10 * step : 140 + 10 * step] = 0, 0, 255
+        left = 100 + 100 * step // per_second
+        picture[150:250, left : left + 40] = 0, 0, 255
         video.write(picture)
     video.release()
 
@@ -82,6 +85,21 @@ def test_boxes_are_in_pixels_of_the_video_at_the_time_of_their_picture(shop, mon
 def test_the_picture_closest_to_each_moment_is_looked_at(shop, per_second, rate, times):
     write_video(shop / "door.mp4", per_second, 1)
     assert [line[1] for line in boxes_found(shop, rate)] == times
+
+
+def test_a_picture_with_nobody_has_a_line_without_a_box(shop, monkeypatch, capsys):
+    video = cv2.VideoWriter(str(shop / "door.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 6, SIZE)
+    for step in range(12):
+        picture = np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
+        picture[150:250, 100:140] = 0, 0, 255 * (step < 6)
+        video.write(picture)
+    video.release()
+    people(monkeypatch, shop, "--scale", 0.02, "--weights", shop.parent / "weights")
+    lines = (shop / "boxes.csv").read_text().splitlines()[1:]
+    assert [line.endswith(",,,,,") for line in lines] == [False] * 6 + [True] * 6
+    assert lines[6] == "door,1.0,,,,,"
+    assert "door: 6 boxes" in capsys.readouterr().out
+    assert len((shop / "people.csv").read_text().splitlines()) == 7
 
 
 def people(monkeypatch, *words):
