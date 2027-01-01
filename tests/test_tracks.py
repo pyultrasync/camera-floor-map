@@ -6,7 +6,7 @@ import sys
 import numpy as np
 import pytest
 
-from camera_floor_map.tracks import cut_short, follow
+from camera_floor_map.tracks import cut_short, follow, often_seen
 
 TALL, CHILD = (100, 50, 180, 250), (140, 110, 200, 240)
 
@@ -113,3 +113,44 @@ def test_a_small_person_beside_a_tall_one_is_not_cut_short():
     seconds, boxes = np.array([0, 1, 1, 2, 2]) / 6, np.array([TALL, TALL, CHILD, CHILD, TALL], float)
     tracks = follow(seconds, boxes)
     assert tracks.tolist() == [1, 1, 2, 2, 1] and not cut_short(seconds, boxes, tracks).any()
+
+
+FAR = (500, 50, 580, 250)
+
+
+@pytest.mark.parametrize(("rate", "few"), [(30, 19), (10, 5), (6, 3), (3, 1)])
+def test_a_track_of_a_few_boxes_is_no_person_and_one_more_makes_it_one(rate, few):
+    for boxes in (few, few + 1):
+        times = np.round(np.arange(4 * rate) / rate, 3)  # somebody is in view all the time
+        seconds = np.concatenate([times, times[rate : rate + boxes]])
+        tracks = follow(seconds, np.array([TALL] * len(times) + [FAR] * boxes, float))
+        counts = often_seen(seconds, tracks, np.unique(seconds))
+        assert counts[: len(times)].all()
+        assert set(counts[len(times) :]) == {boxes > few}
+
+
+def test_a_person_keeps_all_boxes_also_those_from_before_there_were_enough():
+    # Seen in every third picture at first, which is too few boxes in a second.
+    steps = np.array([0, 3, 6, 9, 12, 13, 14, 15])
+    seconds = np.concatenate([np.arange(24), steps]) / 6
+    tracks = np.repeat([1, 2], [24, 8])
+    assert often_seen(seconds, tracks, np.unique(seconds)).all()
+    assert not often_seen(seconds[:-3], tracks[:-3], np.arange(24) / 6)[24:].any()
+
+
+@pytest.mark.parametrize("rate", [2.5, 2.2, 2, 1, 0.2])
+def test_everybody_counts_when_pictures_are_too_rare_to_follow_people(rate):
+    seconds = np.arange(5) / rate
+    tracks = follow(seconds, np.array([TALL, FAR] * 2 + [TALL], float))
+    assert len(set(tracks)) == 5 and often_seen(seconds, tracks, np.unique(seconds)).all()
+
+
+@pytest.mark.parametrize("pictures", [1, 2])
+def test_one_or_two_pictures_alone_are_too_few_to_call_anybody_stray(pictures):
+    seconds = np.arange(pictures) / 6
+    assert often_seen(seconds, np.ones(pictures, int), seconds).all()
+
+
+def test_a_box_long_after_the_others_is_no_person():
+    seconds = np.append(np.arange(24) / 6, 10)
+    assert often_seen(seconds, np.repeat([1, 2], [24, 1]), seconds).tolist() == [True] * 24 + [False]

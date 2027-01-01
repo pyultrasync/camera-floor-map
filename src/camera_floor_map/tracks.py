@@ -5,8 +5,10 @@ from itertools import count
 import numpy as np
 
 HALF_SECOND = 0.55  # a little more, as pictures are not taken exactly on time
+A_SECOND = 0.95  # a little less, so that it holds 6 pictures and not 7 at 6 pictures a second
 SAME_TRACK = 0.2  # part of the area that a box shares with the place where its track expects it, at least
 SAME_COLOURS = 0.45  # part of the colours, less than half as the trousers can be hidden
+TWO_THIRDS = 0.69  # of a second, a little more, as above
 CUT_SHORT = 0.85  # a box shorter than this part of its track's height does not reach the feet
 
 
@@ -58,6 +60,26 @@ def follow(seconds, boxes, colours=None):
             tracks[i] = goes_on[i] if i in goes_on else next(numbers)
             last[tracks[i]] = now, boxes[i], speed, colour
     return tracks
+
+
+def often_seen(seconds, tracks, pictures):
+    """Say which boxes are on a track that counts as a person, and not on nobody for a moment.
+
+    Within some second the track needs as many boxes as the camera takes pictures in two thirds of a second: 4 at 6
+    pictures a second, 2 at 3. At 2.5 or fewer one box is enough, as people can walk out of their own box between two
+    pictures, and their tracks break. The time between two pictures is the usual one from five pictures before the track
+    to five after it, as it can change during a video. One or two pictures alone do not tell it, and one box is enough.
+    The pictures are the times of all that the camera gave, in order, also of those without a box.
+    """
+    gaps = np.diff(pictures, prepend=-np.inf)
+    counts = np.empty(len(seconds), bool)
+    for track in np.unique(tracks):
+        own = np.sort(seconds[tracks == track])
+        first, last = np.searchsorted(pictures, own[[0, -1]])
+        usual = np.median(gaps[max(first - 4, 0) : last + 6])
+        in_a_second = np.searchsorted(own, own + A_SECOND) - np.arange(len(own))
+        counts[tracks == track] = in_a_second.max() >= TWO_THIRDS // usual
+    return counts
 
 
 def cut_short(seconds, boxes, tracks):
