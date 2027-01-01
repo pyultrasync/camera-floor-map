@@ -23,8 +23,7 @@ You need [uv](https://docs.astral.sh/uv/) and a browser.
 
 Point at a picture: a ring marks the same place in the other. **Clear all pairs** lets you click your own.
 
-- Click a spot on the map, then on the camera picture. A magnifier helps.
-- Scroll to zoom. Drag points to move them.
+- Click a spot on the map, then on the camera picture. Scroll to zoom, drag to move a point.
 - From 8 pairs you see the error after every click. Aim for 30, spread over the whole floor.
 - A yellow pair is far off: check it.
 
@@ -45,19 +44,19 @@ Cameras typically agree on a visible spot to [about 4 cm](docs/linked-cameras.md
 
     uv run floor people demo
 
-People become moving dots on the plan. For your matched cameras, put a video next to each picture, like `door.mp4`:
+People become moving dots. For your matched cameras, put a video next to each picture, like `door.mp4`:
 
     uv run --extra detector -p 3.12 floor people <folder> --scale 0.02
 
 The detector is [ustc-community/dfine_s_coco](https://huggingface.co/ustc-community/dfine_s_coco) (Apache-2.0), a 42 MB
 download the first time. `--scale`: metres per plan pixel.
 
-In computer-made warehouses, 91 in 100 people in full view had their dot within 1 m in a busy room, 94 in a quiet one, 61 in a
-crowd. In the quiet room 29 in 100 dots showed nobody. A trail changed about 5 times per person per minute, 15 in the crowd.
+On short public videos from two real cameras, the detector found 72 in 100 people in full view in an open gym, 88 in a
+crowded one. A person found in both cameras became one dot 83% and 79% of the time.
 
-On short public videos from real cameras, a person found in both cameras became one dot 83% of the time in an open gym, 79%
-in a crowded one. People with hidden legs are often missed or placed wrongly. Robots count as people, nobody is recognised.
-[Results, files and limits](docs/people.md).
+In computer-made warehouses, 91 in 100 people in full view had their dot within 1 m in a busy room, 94 in a quiet one, 61 in a
+crowd. In the quiet room 29 in 100 dots showed nobody. People with hidden legs are often missed or placed wrongly, so do
+not count visitors with it. [Results and files](docs/people.md).
 
 ## Your own pictures
 
@@ -66,9 +65,7 @@ in a crowded one. People with hidden legs are often missed or placed wrongly. Ro
 Put the floor map in the folder as `plan.png`, and each camera picture as `<camera>.jpg`. A folder saved by the
 [camera lens tool](https://github.com/pyultrasync/camera-lens-tool) can go inside it.
 
-The pages stay on your computer and load nothing from the internet.
-
-More: [several views, and floors with levels](docs/views-and-zones.md).
+The pages stay on your computer and load nothing from the internet. More: [several views, and floors with levels](docs/views-and-zones.md).
 
 ## What is saved
 
@@ -90,22 +87,21 @@ A fit clicked on the floor moves the bottom middle of a person's box, near the f
     boxes = [(412, 180, 468, 340)]  # left, top, right, bottom in camera pixels
     print(footprints(boxes, "bottom", load("shop/door_fit.json")))
 
-Click the pairs at the height of the anchor:
+For heads use `top`, for low boxes `centre`, with pairs clicked at that height.
+[How to, how far off a real detector is, and ceiling cameras](docs/anchors.md).
 
-| Anchor | Detector | Click the pairs at |
-|---|---|---|
-| `bottom` | people | the floor |
-| `top` | heads | head height |
-| `centre` | low boxes, trolleys | half the height of the thing |
+## Where it can improve
 
-[How far off a real detector is, and ceiling cameras](docs/anchors.md).
+Can you help? [Open an issue](https://github.com/pyultrasync/camera-floor-map/issues).
 
-## Limits
+- **Hidden legs.** In one gym, open and then crowded, 30 and 35 in 100 partly hidden people were found. A detector that guesses
+  the legs would help.
+- **Trails.** A trail changed 15.7 and 9.4 times per person per minute in that gym, about 5 in the warehouses and 15 in their
+  crowd. Better following would help.
+- **Robots** count as people. By design, nobody is recognised.
 
-- Correct the lens curve first. A detector can still use the original picture:
-  [join the two steps](docs/anchors.md#straightened-for-the-fit-original-for-the-boxes).
-- Ignore points above the horizon: they have no floor.
-- Trust it only inside the area you clicked. If the camera moves, click again.
+By design, a fit holds only inside the area you clicked, until the camera moves. Correct the lens curve first; a detector
+can [use the original picture](docs/anchors.md#straightened-for-the-fit-original-for-the-boxes). Points above the horizon have no floor.
 
 ## Development
 
