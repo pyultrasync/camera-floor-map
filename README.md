@@ -3,8 +3,7 @@
 A fixed camera sees people and things at some pixel of its picture. This tool finds where on your floor map that
 pixel is. You click the same floor spots on the map and the picture, and it works out the rest.
 
-It is for anyone who wants positions on a floor map without measuring the camera. The approach comes from work whose
-results were used in more than 40 large retail stores, with about 150 cameras in each, most of them fisheye.
+It is for anyone who wants positions on a floor map without measuring the camera.
 
 ![A floor plan and a photo of the same reading room side by side, with numbered pairs](docs/screen.jpg)
 
